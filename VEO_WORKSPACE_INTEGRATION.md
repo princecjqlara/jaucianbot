@@ -29,7 +29,8 @@ Client notification delivery requires an explicit positive VEO acknowledgment.
 A rejected or incomplete acknowledgment retries the saved checkpoint without
 resending its Telegram message or resetting its original delivery time.
 When Telegram intake is enabled, `/api/health` also checks the read-only VEO
-pending-offer endpoint with a four-second timeout. It returns HTTP 503 with
+pending-offer endpoint with a fifteen-second timeout, allowing VEO's full
+twelve-second request deadline and transport time. It returns HTTP 503 with
 `client_assignments_unavailable` when that service cannot be read, including
 when the local delivery queue is empty. Health checks never enqueue or deliver.
 

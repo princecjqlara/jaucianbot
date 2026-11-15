@@ -88,7 +88,7 @@ class IntakeTests(unittest.TestCase):
                 body = json.loads(b''.join(app.health_route({}, lambda value, headers: status.append(value))))
                 self.assertEqual(status[0].split()[0], '200' if result == {'offers': [], 'notices': []} else '503')
                 self.assertEqual(body['ok'], result == {'offers': [], 'notices': []})
-                source.assert_called_once_with('pending', timeout=4)
+                source.assert_called_once_with('pending', timeout=15)
                 enqueue.assert_not_called();telegram.assert_not_called()
 
     def test_old_assignment_buttons_cannot_write_a_parallel_owner(self):

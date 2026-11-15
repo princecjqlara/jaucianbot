@@ -175,7 +175,9 @@ def check_health() -> None:
         return
     # These RPCs are read-only. An empty local outbox does not establish that
     # the authoritative service can still return new offers.
-    current = call("pending", timeout=4)
+    # VEO bounds this request at 12 seconds. Allow its full deadline plus
+    # transport time, including a cold start, before reporting it unavailable.
+    current = call("pending", timeout=15)
     if not isinstance(current.get("offers"), list) or not isinstance(current.get("notices"), list):
         raise RuntimeError("Tokko client notification state is unavailable")
 
