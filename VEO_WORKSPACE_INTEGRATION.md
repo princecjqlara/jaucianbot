@@ -34,4 +34,11 @@ twelve-second request deadline and transport time. It returns HTTP 503 with
 `client_assignments_unavailable` when that service cannot be read, including
 when the local delivery queue is empty. Health checks never enqueue or deliver.
 
+The normal dispatcher also checks at most five exhausted, failed client-menu
+replies older than thirty minutes per tick. It retires one only after VEO
+confirms the menu has expired or lost access, using its saved row revision.
+Current menus, actual offers, acknowledged messages and uncertain sends are
+preserved. This cleanup never posts or replays a Telegram message, and stops
+probing when VEO is unavailable.
+
 Jev interruption decisions run in VEO through OpenRouter after migrations `202611080008` and `202611080009`. The exact Jev model must be configured before activation. Reviews never send directly and cannot override manual bot-off controls, an assigned editor, a closed outcome or newer conversation activity.

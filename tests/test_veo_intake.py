@@ -118,6 +118,33 @@ class IntakeTests(unittest.TestCase):
         with patch.object(intake, 'call', return_value={'offers': [offer]}), patch.object(intake, 'request', return_value=[{'dedupe_key': key}]), patch.object(intake, 'enqueue_scheduled_action') as enqueue:
             self.assertEqual(intake.queue(self.now, {CHAT}), 0); enqueue.assert_not_called()
 
+    def test_expired_exhausted_menus_are_retired_by_revision_without_sending_or_replaying(self):
+        from urllib.parse import parse_qs, urlsplit
+        row = {**self.action(), 'id': 7, 'updated_at': self.now.isoformat()}
+        with patch.object(intake, 'request', side_effect=[[row], [{'id': 7}]]) as database, \
+                patch.object(intake, 'call', side_effect=intake.IntakeScopeChanged('Assignment menu expired')) as source, \
+                patch('telegram_sender.telegram_call') as send, patch.object(intake, 'enqueue_scheduled_action') as enqueue:
+            self.assertEqual(intake.retire_expired_replies(self.now, {CHAT}), 1)
+            query = parse_qs(urlsplit('https://db/' + database.call_args_list[0].args[0]).query)
+            self.assertEqual(query['status'], ['eq.failed']);self.assertEqual(query['attempts'], ['gte.5'])
+            self.assertEqual(query['limit'], ['5'])
+            updated = parse_qs(urlsplit('https://db/' + database.call_args.args[0]).query)
+            self.assertEqual(updated['updated_at'], ['eq.' + row['updated_at']])
+            self.assertEqual(database.call_args.args[1]['status'], 'cancelled')
+            source.assert_called_once_with('render', user=42, chat=CHAT, data={'request_id': REFERENCE}, timeout=5)
+            send.assert_not_called();enqueue.assert_not_called()
+
+    def test_menu_cleanup_preserves_valid_menus_offers_and_uncertain_deliveries(self):
+        row = {**self.action(), 'id': 7, 'updated_at': self.now.isoformat()}
+        rows = [row] + [{**row, 'payload': {**row['payload'], key: True}} for key in
+            ('_veo_message_id', '_veo_sending', 'veo_delivery_unknown', 'veo_intake_offer_id', 'veo_intake_notice_id', 'veo_submission_id')]
+        with patch.object(intake, 'request', return_value=rows) as database, patch.object(intake, 'call', return_value=self.result()) as source:
+            self.assertEqual(intake.retire_expired_replies(self.now, {CHAT}), 0)
+            self.assertEqual(database.call_count, 1);self.assertEqual(source.call_count, 1)
+        with patch.object(intake, 'request', return_value=[row, row]) as database, patch.object(intake, 'call', side_effect=RuntimeError('Outage')) as source:
+            self.assertEqual(intake.retire_expired_replies(self.now, {CHAT}), 0)
+            self.assertEqual(database.call_count, 1);self.assertEqual(source.call_count, 1)
+
     def test_fresh_inquiry_is_announced_once_before_any_editor_offer(self):
         notice = {'notice_id': REFERENCE, 'chat_id': CHAT}
         with patch.object(intake, 'call', return_value={'offers': [], 'notices': [notice]}), patch.object(intake, 'request', return_value=[]), patch.object(intake, 'enqueue_scheduled_action', return_value=True) as enqueue:

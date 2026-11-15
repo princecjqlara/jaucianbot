@@ -128,6 +128,7 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
         return 0
     from automation_controls import new_clients_enabled
     tenant = os.environ["VEO_WORKSPACE_TENANT_ID"]
+    retire_expired_replies(now, allowed)
     pending = call("pending")
     offers = [o for o in pending.get("offers", []) if int(o["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(o["chat_id"]))]
     notices = [n for n in pending.get("notices", []) if int(n["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(n["chat_id"]))]
@@ -156,6 +157,46 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
         if queued >= 10:
             return queued
     return queued
+
+
+def retire_expired_replies(now: dt.datetime, allowed: set[int]) -> int:
+    """Retire exhausted menu replies only after VEO confirms lost scope/expiry.
+
+    Actual offers, sent messages and uncertain sends are never repaired here.
+    The normal dispatcher owns this bounded cleanup; no Telegram call is made.
+    """
+    chats = allowed.intersection(GROUPS)
+    if not chats:
+        return 0
+    tenant = os.environ["VEO_WORKSPACE_TENANT_ID"]
+    rows = request("scheduled_actions?" + urllib.parse.urlencode({
+        "select": "id,chat_id,payload,updated_at", "status": "eq.failed", "attempts": "gte.5",
+        "chat_id": "in.(" + ",".join(map(str, sorted(chats))) + ")",
+        "dedupe_key": f"like.veo-intake-reply:{tenant}:*",
+        "scheduled_for": "lt." + (now - dt.timedelta(minutes=30)).isoformat(),
+        "order": "scheduled_for.asc,id.asc", "limit": 5,
+    })) or []
+    retired = 0
+    for row in rows:
+        payload = row.get("payload") or {}
+        if (payload.get("veo_tenant_id") != tenant or not payload.get("veo_intake_request_id")
+                or not payload.get("veo_intake_user_id") or not row.get("updated_at")
+                or any(payload.get(key) for key in ("_veo_message_id", "_veo_sending", "veo_delivery_unknown",
+                    "veo_intake_offer_id", "veo_intake_notice_id", "veo_submission_id", "veo_availability_date"))):
+            continue
+        try:
+            call("render", user=int(payload["veo_intake_user_id"]), chat=int(row["chat_id"]),
+                 data={"request_id": payload["veo_intake_request_id"]}, timeout=5)
+        except IntakeScopeChanged:
+            changed = request("scheduled_actions?" + urllib.parse.urlencode({
+                "id": "eq." + str(row["id"]), "status": "eq.failed", "updated_at": "eq." + row["updated_at"], "select": "id",
+            }), {"status": "cancelled", "last_error": "Client menu expired or its access changed; use /clients for fresh controls",
+                 "repeat_interval_minutes": None}, method="PATCH", prefer="return=representation")
+            retired += len(changed or [])
+        except RuntimeError:
+            # Preserve failed state during an outage and avoid repeated probes.
+            break
+    return retired
 
 
 def acknowledge_delivery(action: dict, message_id: int) -> None:
