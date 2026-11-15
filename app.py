@@ -155,6 +155,11 @@ def health_route(environ, start_response):
     except Exception as error:
         print(f"Health query failed: {type(error).__name__}")
         return response(start_response, 503, {"ok": False})
+    try:
+        from veo_intake import check_health
+        check_health()
+    except Exception:
+        return response(start_response, 503, {"ok": False, "reason": "client_assignments_unavailable"})
     return response(start_response, 200, {"ok": True})
 
 

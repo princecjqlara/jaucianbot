@@ -25,15 +25,15 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise RuntimeError("Tokko assignment redirects are not allowed")
 
 
-def open_request(req):
-    return urllib.request.build_opener(NoRedirect()).open(req, timeout=20)
+def open_request(req, *, timeout: float = 20):
+    return urllib.request.build_opener(NoRedirect()).open(req, timeout=timeout)
 
 
 def enabled() -> bool:
     return os.environ.get("VEO_WORKSPACE_ENABLED", "").lower() == "true" and os.environ.get("VEO_TELEGRAM_INTAKE_ENABLED", "").lower() == "true"
 
 
-def call(action: str, *, user: int = 0, chat: int = 0, data: dict | None = None) -> dict:
+def call(action: str, *, user: int = 0, chat: int = 0, data: dict | None = None, timeout: float = 20) -> dict:
     tenant, base, secret = (os.environ.get(k, "") for k in ("VEO_WORKSPACE_TENANT_ID", "VEO_WORKSPACE_URL", "VEO_JAUCIAN_SECRET"))
     uuid.UUID(tenant)
     parsed = urllib.parse.urlsplit(base)
@@ -43,7 +43,7 @@ def call(action: str, *, user: int = 0, chat: int = 0, data: dict | None = None)
     req = urllib.request.Request(base.rstrip("/") + "/api/workspace/handoff", data=raw,
         headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"}, method="POST")
     try:
-        with open_request(req) as response:
+        with open_request(req, timeout=timeout) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
         if error.code in {400, 403, 409}:
@@ -89,7 +89,8 @@ def handle(update: dict, allowed: set[int], now: dt.datetime) -> str | None:
         if not isinstance(message.get("date"), int) or abs(now.timestamp() - message["date"]) > 600:
             return None
         text = str(message.get("text") or "").strip().lower()
-        command = text.split("@", 1)[0] if text.startswith("/") else text
+        matched = re.fullmatch(r"/(ready|busy|clients|offers|myclients|reassign|handover)(?:\s*@[a-z0-9_]+)?", text)
+        command = "/" + matched[1] if matched else text
         action = {"/ready": "ready", "ready": "ready", "/busy": "busy", "busy": "busy", "/clients": "pool", "/offers": "offers", "/myclients": "assigned", "/reassign": "reassign", "/handover": "reassign"}.get(command)
         if action is None:
             return None
@@ -119,7 +120,7 @@ def handle(update: dict, allowed: set[int], now: dt.datetime) -> str | None:
     enqueue_scheduled_action(chat_id=chat, action_type="message", scheduled_for=now,
         dedupe_key=f"veo-intake-reply:{tenant}:{result['request_id']}", payload={"veo_intake_request_id": result["request_id"],
             "veo_intake_user_id": user["id"], "veo_tenant_id": tenant, "text": "Tokko assignment controls; current access checked at delivery"})
-    return "Saved in Tokko. Your refreshed controls will appear here shortly."
+    return str(result.get("feedback") or "Saved in Tokko. Your refreshed controls will appear here shortly.")[:200]
 
 
 def queue(now: dt.datetime, allowed: set[int]) -> int:
@@ -160,9 +161,23 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
 def acknowledge_delivery(action: dict, message_id: int) -> None:
     payload = action["payload"]
     if payload.get("veo_intake_notice_id"):
-        call("ack_notice", chat=int(action["chat_id"]), data={"notice_id": payload["veo_intake_notice_id"], "message_id": message_id})
+        result = call("ack_notice", chat=int(action["chat_id"]), data={"notice_id": payload["veo_intake_notice_id"], "message_id": message_id})
     elif payload.get("veo_intake_offer_id"):
-        call("ack_offer", chat=int(action["chat_id"]), data={"offer_id": payload["veo_intake_offer_id"], "message_id": message_id, **({"sent_at": payload["_veo_sent_at"]} if payload.get("_veo_sent_at") else {})})
+        result = call("ack_offer", chat=int(action["chat_id"]), data={"offer_id": payload["veo_intake_offer_id"], "message_id": message_id, **({"sent_at": payload["_veo_sent_at"]} if payload.get("_veo_sent_at") else {})})
+    else:
+        return
+    if result.get("acknowledged") is not True:
+        raise RuntimeError("Tokko did not confirm the client notification checkpoint")
+
+
+def check_health() -> None:
+    if not enabled():
+        return
+    # These RPCs are read-only. An empty local outbox does not establish that
+    # the authoritative service can still return new offers.
+    current = call("pending", timeout=4)
+    if not isinstance(current.get("offers"), list) or not isinstance(current.get("notices"), list):
+        raise RuntimeError("Tokko client notification state is unavailable")
 
 
 def validate_reply(current: dict, *, announcement: bool = False) -> None:
