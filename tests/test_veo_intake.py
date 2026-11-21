@@ -118,6 +118,53 @@ class IntakeTests(unittest.TestCase):
         with patch.object(intake, 'call', return_value={'offers': [offer]}), patch.object(intake, 'request', return_value=[{'dedupe_key': key}]), patch.object(intake, 'enqueue_scheduled_action') as enqueue:
             self.assertEqual(intake.queue(self.now, {CHAT}), 0); enqueue.assert_not_called()
 
+    def acknowledged_notice(self):
+        return {'id': 7, 'chat_id': CHAT, 'updated_at': (self.now - dt.timedelta(days=1)).isoformat(),
+                'telegram_message_id': None, 'payload': {'veo_tenant_id': TENANT, 'veo_intake_notice_id': REFERENCE,
+                '_veo_message_id': 77, '_veo_sent_at': (self.now - dt.timedelta(days=2)).isoformat()}}
+
+    def test_exhausted_acknowledgments_recover_by_revision_without_sending_or_enqueuing(self):
+        from urllib.parse import parse_qs, urlsplit
+        row = self.acknowledged_notice()
+        with patch.object(intake, 'request', side_effect=[[row], [{'id': 7}]]) as database, \
+                patch.object(intake, 'call', return_value={'acknowledged': True}) as source, \
+                patch('telegram_sender.telegram_call') as send, patch.object(intake, 'enqueue_scheduled_action') as enqueue:
+            self.assertEqual(intake.recover_acknowledged_notices(self.now, {CHAT}), 1)
+            source.assert_called_once_with('ack_notice', chat=CHAT, data={'notice_id': REFERENCE, 'message_id': 77}, timeout=5)
+            filters = parse_qs(urlsplit('https://db/' + database.call_args.args[0]).query)
+            self.assertEqual(filters['status'], ['eq.failed'])
+            self.assertEqual(filters['updated_at'], ['eq.' + row['updated_at']])
+            change = database.call_args.args[1]
+            self.assertEqual(change['status'], 'sent'); self.assertEqual(change['telegram_message_id'], 77)
+            self.assertEqual(change['sent_at'], row['payload']['_veo_sent_at'])
+            self.assertIsNone(change['last_error']); send.assert_not_called(); enqueue.assert_not_called()
+
+    def test_acknowledgment_recovery_preserves_missing_conflicting_and_uncertain_evidence(self):
+        original = self.acknowledged_notice()
+        changes = [{'_veo_message_id': None}, {'_veo_message_id': True}, {'_veo_sent_at': None},
+                   {'_veo_sent_at': '2026-11-01'}, {'veo_tenant_id': 'foreign'}, {'veo_delivery_unknown': True},
+                   {'veo_intake_offer_id': REFERENCE}, {'veo_submission_id': REFERENCE}]
+        rows = [{**original, 'payload': {**original['payload'], **change}} for change in changes]
+        rows += [{**original, 'telegram_message_id': 88}, {**original, 'chat_id': -999}]
+        with patch.object(intake, 'request', return_value=rows) as database, patch.object(intake, 'call') as source:
+            self.assertEqual(intake.recover_acknowledged_notices(self.now, {CHAT}), 0)
+            self.assertEqual(database.call_count, 1); source.assert_not_called()
+        for result in ({'acknowledged': False}, {}, RuntimeError('outage'), intake.IntakeScopeChanged('conflict')):
+            with self.subTest(result=result), patch.object(intake, 'request', return_value=[original]) as database, \
+                    patch.object(intake, 'call', **({'side_effect': result} if isinstance(result, Exception) else {'return_value': result})):
+                self.assertEqual(intake.recover_acknowledged_notices(self.now, {CHAT}), 0)
+                self.assertEqual(database.call_count, 1)
+
+    def test_acknowledgment_recovery_does_not_overwrite_newer_rows_or_block_new_work(self):
+        with patch.object(intake, 'request', side_effect=[[self.acknowledged_notice()], []]), \
+                patch.object(intake, 'call', return_value={'acknowledged': True}):
+            self.assertEqual(intake.recover_acknowledged_notices(self.now, {CHAT}), 0)
+        with patch.object(intake, 'request', side_effect=RuntimeError('archive outage')), patch.object(intake, 'call') as source:
+            self.assertEqual(intake.recover_acknowledged_notices(self.now, {CHAT}), 0); source.assert_not_called()
+        with patch.object(intake, 'recover_acknowledged_notices') as recover, \
+                patch.object(intake, 'retire_expired_replies'), patch.object(intake, 'call', return_value={'offers': [], 'notices': []}):
+            self.assertEqual(intake.queue(self.now, {CHAT}), 0); recover.assert_called_once_with(self.now, {CHAT})
+
     def test_expired_exhausted_menus_are_retired_by_revision_without_sending_or_replaying(self):
         from urllib.parse import parse_qs, urlsplit
         row = {**self.action(), 'id': 7, 'updated_at': self.now.isoformat()}

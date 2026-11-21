@@ -128,6 +128,7 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
         return 0
     from automation_controls import new_clients_enabled
     tenant = os.environ["VEO_WORKSPACE_TENANT_ID"]
+    recover_acknowledged_notices(now, allowed)
     retire_expired_replies(now, allowed)
     pending = call("pending")
     offers = [o for o in pending.get("offers", []) if int(o["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(o["chat_id"]))]
@@ -157,6 +158,61 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
         if queued >= 10:
             return queued
     return queued
+
+
+def recover_acknowledged_notices(now: dt.datetime, allowed: set[int]) -> int:
+    """Finish exhausted notification checkpoints without sending to Telegram.
+
+    A saved Telegram message ID and an explicit VEO acknowledgment are both
+    required. Revision checks preserve concurrent changes to the archive row.
+    Unsent notices and offers remain under normal delivery/review controls.
+    """
+    chats = allowed.intersection(GROUPS)
+    if not enabled() or not chats:
+        return 0
+    tenant = os.environ["VEO_WORKSPACE_TENANT_ID"]
+    try:
+        rows = request("scheduled_actions?" + urllib.parse.urlencode({
+            "select": "id,chat_id,payload,updated_at,telegram_message_id", "status": "eq.failed", "attempts": "gte.5",
+            "chat_id": "in.(" + ",".join(map(str, sorted(chats))) + ")",
+            "dedupe_key": f"like.veo-intake-notice:{tenant}:*", "payload->>_veo_message_id": "gt.0",
+            "updated_at": "lt." + (now - dt.timedelta(minutes=1)).isoformat(),
+            "order": "updated_at.asc,id.asc", "limit": 3,
+        })) or []
+    except RuntimeError:
+        return 0  # The failed rows remain visible; do not block new offers.
+    recovered = 0
+    for row in rows:
+        payload = row.get("payload") or {}
+        message_id = payload.get("_veo_message_id")
+        if (payload.get("veo_tenant_id") != tenant or not payload.get("veo_intake_notice_id")
+                or row.get("chat_id") not in chats or not row.get("updated_at")
+                or not isinstance(message_id, int) or isinstance(message_id, bool) or message_id <= 0
+                or row.get("telegram_message_id") not in (None, message_id)
+                or any(payload.get(key) for key in ("veo_delivery_unknown", "veo_intake_request_id",
+                    "veo_intake_offer_id", "veo_submission_id", "veo_availability_date", "veo_report_date", "veo_incentive_notice"))):
+            continue
+        try:
+            uuid.UUID(payload["veo_intake_notice_id"])
+            sent_at = dt.datetime.fromisoformat(str(payload.get("_veo_sent_at") or "").replace("Z", "+00:00"))
+            if sent_at.tzinfo is None or sent_at > now + dt.timedelta(minutes=1):
+                continue
+        except (ValueError, TypeError):
+            continue
+        try:
+            result = call("ack_notice", chat=int(row["chat_id"]),
+                data={"notice_id": payload["veo_intake_notice_id"], "message_id": message_id}, timeout=5)
+            if result.get("acknowledged") is not True:
+                continue
+            changed = request("scheduled_actions?" + urllib.parse.urlencode({
+                "id": "eq." + str(row["id"]), "status": "eq.failed", "updated_at": "eq." + row["updated_at"], "select": "id",
+            }), {"status": "sent", "telegram_message_id": message_id, "sent_at": sent_at.isoformat(),
+                 "updated_at": now.isoformat(), "last_error": None, "repeat_interval_minutes": None},
+                method="PATCH", prefer="return=representation")
+            recovered += len(changed or [])
+        except (RuntimeError, IntakeScopeChanged):
+            break  # Keep failed state during an outage or conflicting acknowledgment.
+    return recovered
 
 
 def retire_expired_replies(now: dt.datetime, allowed: set[int]) -> int:

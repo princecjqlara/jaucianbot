@@ -19,6 +19,51 @@ class ReportScopeChanged(ValueError):
     scope_changed = True
 
 
+def retire_expired_availability(now: dt.datetime, allowed: set[int]) -> int:
+    """Retire exhausted, unsent polls once their Philippine work date arrives."""
+    tenant = os.environ.get("VEO_WORKSPACE_TENANT_ID")
+    chats = allowed.intersection(GROUPS)
+    if os.environ.get("VEO_WORKSPACE_ENABLED", "").strip().lower() != "true" or not tenant or not chats:
+        return 0
+    today = now.astimezone(MANILA).date()
+    try:
+        rows = request("scheduled_actions?" + urllib.parse.urlencode({
+            "select": "id,chat_id,action_type,payload,telegram_message_id,last_error,updated_at",
+            "status": "eq.failed", "attempts": "gte.5", "chat_id": "in.(" + ",".join(map(str, sorted(chats))) + ")",
+            "dedupe_key": f"like.veo-active:{tenant}:*", "payload->>veo_availability_date": "lte." + str(today),
+            "order": "scheduled_for.asc,id.asc", "limit": 5,
+        })) or []
+    except RuntimeError:
+        return 0  # Preserve the visible failure if archive access is unavailable.
+    retired = 0
+    for row in rows:
+        payload = row.get("payload") or {}
+        if (row.get("action_type") != "poll" or row.get("chat_id") not in chats or not row.get("updated_at")
+                or payload.get("veo_tenant_id") != tenant or row.get("telegram_message_id")
+                or any(payload.get(key) for key in ("_veo_message_id", "_veo_poll_id", "_veo_sending", "veo_delivery_unknown",
+                    "veo_submission_id", "veo_report_date", "veo_intake_request_id", "veo_intake_offer_id", "veo_intake_notice_id", "veo_intake_help", "veo_incentive_notice"))):
+            continue
+        try:
+            raw_date = str(payload.get("veo_availability_date") or "")
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date):
+                continue
+            work_date = dt.date.fromisoformat(raw_date)
+            if work_date > today:
+                continue
+        except ValueError:
+            continue
+        try:
+            changed = request("scheduled_actions?" + urllib.parse.urlencode({
+                "id": "eq." + str(row["id"]), "status": "eq.failed", "updated_at": "eq." + row["updated_at"], "select": "id",
+            }), {"status": "cancelled", "repeat_interval_minutes": None, "updated_at": now.isoformat(),
+                 "last_error": f"Availability poll for {work_date} expired before delivery. Previous failure: " + str(row.get("last_error") or "Not recorded")},
+                method="PATCH", prefer="return=representation")
+            retired += len(changed or [])
+        except RuntimeError:
+            break
+    return retired
+
+
 def clean(value, limit=160):
     return re.sub(r"\s+", " ", str(value or "Unknown")).strip()[:limit]
 

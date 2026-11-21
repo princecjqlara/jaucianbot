@@ -14,6 +14,46 @@ ENV = {'VEO_WORKSPACE_ENABLED':'true','VEO_NEW_CLIENTS_ONLY':'true','VEO_AVAILAB
 
 
 class AvailabilityModeTests(unittest.TestCase):
+    def expired_poll(self, now):
+        return {'id':7,'chat_id':CHAT,'action_type':'poll','updated_at':(now-dt.timedelta(days=1)).isoformat(),
+                'last_error':'Source unavailable','payload':{'veo_tenant_id':'tenant','veo_availability_date':'2026-11-20'}}
+
+    def test_expired_failed_polls_retire_at_philippine_midnight_without_delivery_and_keep_the_error(self):
+        from urllib.parse import parse_qs, urlsplit
+        now=dt.datetime(2026,11,19,16,0,tzinfo=dt.timezone.utc)
+        row=self.expired_poll(now)
+        with patch.dict(os.environ,ENV),patch.object(shifts,'request',side_effect=[[row],[{'id':7}]]) as request,patch('telegram_sender.telegram_call') as telegram:
+            self.assertEqual(shifts.retire_expired_availability(now,{CHAT}),1)
+            filters=parse_qs(urlsplit('https://db/'+request.call_args.args[0]).query)
+            self.assertEqual(filters['updated_at'],['eq.'+row['updated_at']])
+            self.assertEqual(request.call_args.args[1]['status'],'cancelled')
+            self.assertIn('Source unavailable',request.call_args.args[1]['last_error']);telegram.assert_not_called()
+
+    def test_expiry_preserves_current_future_acknowledged_uncertain_and_mixed_deliveries(self):
+        now=dt.datetime(2026,11,19,15,59,tzinfo=dt.timezone.utc)
+        original=self.expired_poll(now)
+        rows=[original]+[{**original,'payload':{**original['payload'],'veo_availability_date':'2026-11-18',key:True}}
+            for key in ['_veo_message_id','_veo_poll_id','_veo_sending','veo_delivery_unknown','veo_submission_id','veo_intake_offer_id']]
+        rows += [{**original,'payload':{**original['payload'],'veo_availability_date':date}} for date in ['bad','20261118','2026-W46-1']]
+        rows += [{**original,'payload':{**original['payload'],'veo_tenant_id':'foreign'}},
+                 {**original,'telegram_message_id':77}]
+        with patch.dict(os.environ,ENV),patch.object(shifts,'request',return_value=rows) as request:
+            self.assertEqual(shifts.retire_expired_availability(now,{CHAT}),0);self.assertEqual(request.call_count,1)
+
+    def test_expiry_revision_conflicts_and_archive_failures_do_not_hide_unresolved_work(self):
+        now=dt.datetime(2026,11,21,tzinfo=dt.timezone.utc)
+        with patch.dict(os.environ,ENV),patch.object(shifts,'request',side_effect=[[self.expired_poll(now)],[]]):
+            self.assertEqual(shifts.retire_expired_availability(now,{CHAT}),0)
+        with patch.dict(os.environ,ENV),patch.object(shifts,'request',side_effect=RuntimeError('Outage')):
+            self.assertEqual(shifts.retire_expired_availability(now,{CHAT}),0)
+        with patch.object(shifts,'retire_expired_availability') as retire,patch.dict(os.environ,ENV),patch.object(shifts,'queue_availability',return_value=0):
+            workspace.queue_reports(now,{CHAT});retire.assert_called_once_with(now,{CHAT})
+
+    def test_disabled_workspace_does_not_change_expired_poll_records(self):
+        with patch.dict(os.environ,{**ENV,'VEO_WORKSPACE_ENABLED':'false'}),patch.object(shifts,'request') as request:
+            self.assertEqual(shifts.retire_expired_availability(dt.datetime.now(dt.timezone.utc),{CHAT}),0)
+            request.assert_not_called()
+
     def test_mode_accepts_only_unmixed_availability_and_keeps_reports_disabled(self):
         with patch.dict(os.environ, ENV):
             action = {'payload':{'veo_availability_date':'2026-11-14','veo_tenant_id':'tenant'}}

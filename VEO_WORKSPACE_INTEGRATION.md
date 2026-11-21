@@ -28,6 +28,12 @@ The `veo_intake_notice_id` payload shares normal retry and acknowledgment handli
 Client notification delivery requires an explicit positive VEO acknowledgment.
 A rejected or incomplete acknowledgment retries the saved checkpoint without
 resending its Telegram message or resetting its original delivery time.
+The scheduler also recovers at most three exhausted inquiry-notice checkpoints
+per tick. Recovery requires a saved Telegram message ID, its original send time,
+and an explicit positive VEO acknowledgment. Archive updates check the saved row
+revision. Unsent notices, conflicting message IDs, uncertain deliveries and
+editor offers are preserved for normal delivery or review; recovery never sends
+or enqueues a Telegram message.
 When Telegram intake is enabled, `/api/health` also checks the read-only VEO
 pending-offer endpoint with a fifteen-second timeout, allowing VEO's full
 twelve-second request deadline and transport time. It returns HTTP 503 with
@@ -40,5 +46,11 @@ confirms the menu has expired or lost access, using its saved row revision.
 Current menus, actual offers, acknowledged messages and uncertain sends are
 preserved. This cleanup never posts or replays a Telegram message, and stops
 probing when VEO is unavailable.
+
+Exhausted availability polls are retired in batches of at most five once their
+Philippine work date arrives. Only unsent, unambiguous polls in the configured
+tenant and approved groups qualify. The original failure text is retained and
+the saved archive revision must still match. Delivered or uncertain polls remain
+visible for review; this cleanup never sends a poll or retries a notice.
 
 Jev interruption decisions run in VEO through OpenRouter after migrations `202611080008` and `202611080009`. The exact Jev model must be configured before activation. Reviews never send directly and cannot override manual bot-off controls, an assigned editor, a closed outcome or newer conversation activity.

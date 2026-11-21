@@ -357,6 +357,8 @@ def delivery_hold_summary(tenant: str) -> dict:
 
 
 def queue_reports(now: dt.datetime, allowed: set[int]) -> int:
+    from veo_shift_reports import retire_expired_availability
+    retire_expired_availability(now, allowed)
     if new_clients_only():
         if not availability_enabled():
             return 0
