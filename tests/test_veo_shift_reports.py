@@ -19,6 +19,24 @@ def report():
 
 
 class ShiftTests(unittest.TestCase):
+    def test_report_parts_share_the_dispatch_budget_across_destinations(self):
+        data = report()
+        other = next(chat for chat in GROUPS if chat != CHAT)
+        data["teams"].append(dict(data["teams"][0], id="second", chat_id=other))
+        now = NOW.replace(hour=4, second=3)
+        parts = {"parts": ["part"] * 7, "signature": "allowed"}
+        with patch.dict(shifts.os.environ, {"VEO_WORKSPACE_LAUNCH_AT": "2026-11-01T00:00:00Z"}), \
+                patch.object(shifts, "period", return_value=(now.date(), "12", now)), \
+                patch.object(workspace, "reporting", return_value=data), \
+                patch.object(shifts, "activation", return_value=now), \
+                patch.object(shifts, "manifest", return_value=parts), \
+                patch.object(shifts, "enqueue_scheduled_action", return_value=True) as enqueue:
+            self.assertEqual(shifts.queue(now, {CHAT, other}), 14)
+        rows = [call.kwargs for call in enqueue.call_args_list]
+        self.assertEqual(len({row["dedupe_key"] for row in rows}), 14)
+        self.assertEqual([sum(row["scheduled_for"] <= now + dt.timedelta(minutes=tick)
+                              for row in rows) for tick in (1, 2, 3)], [6, 12, 14])
+
     def test_same_team_in_two_groups_uses_distinct_manifests_and_current_destination(self):
         import copy
         other_chat = next(chat for chat in GROUPS if chat != CHAT)

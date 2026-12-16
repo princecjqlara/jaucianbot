@@ -13,6 +13,9 @@ from cloud_store import request, enqueue_scheduled_action, register_daily_poll
 from daily_automation import GROUPS
 
 MANILA = ZoneInfo("Asia/Manila")
+# Each part requires a fresh workspace access check and a Telegram acknowledgment.
+# All destinations share the same serial dispatcher and its 55-second HTTP timeout.
+REPORT_PARTS_PER_MINUTE = 6
 
 
 class ReportScopeChanged(ValueError):
@@ -252,7 +255,7 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
             return 0
     active_at = activation(data["tenant_id"], teams[0]["chat_id"], now)
     queued = 0
-    chat_parts = {}
+    position = 0
     if scheduled >= active_at:
         for team in teams:
             if not team.get("workers") and not (team.get("capacity", {}).get("closed") or team.get("capacity", {}).get("done")):
@@ -262,9 +265,12 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
             snapshot = manifest(data, team, day, slot, now)
             texts = snapshot["parts"]
             for index, text in enumerate(texts):
-                position = chat_parts.get(team["chat_id"], 0)
-                chat_parts[team["chat_id"]] = position + 1
-                queued += int(enqueue_scheduled_action(chat_id=team["chat_id"], action_type="message", scheduled_for=now + dt.timedelta(minutes=position // 12),
+                batch = position // REPORT_PARTS_PER_MINUTE
+                position += 1
+                # Queueing follows delivery. Keep the second batch out of the
+                # next minute's claim even when that tick starts a little late.
+                due = now if not batch else now.replace(second=59, microsecond=0) + dt.timedelta(minutes=batch)
+                queued += int(enqueue_scheduled_action(chat_id=team["chat_id"], action_type="message", scheduled_for=due,
                     dedupe_key=f"veo-shift:{data['tenant_id']}:{team.get('delivery_key') or team['id']}:{day}:{slot}:{index}", payload={"veo_report_date": str(day), "veo_team_id": team["id"],
                         "veo_report_slot": slot, "veo_report_part": index, "veo_report_parts": len(texts), "veo_report_text": text,
                         "veo_report_signature": snapshot["signature"], "text": "Verified VEO performance snapshot"}))
