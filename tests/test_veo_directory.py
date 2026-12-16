@@ -56,6 +56,20 @@ class DirectoryTests(unittest.TestCase):
         self.assertNotIn("private", json.dumps(body))
         reverse.assert_called_once_with(TENANT)
 
+    def test_directory_reports_pause_independently_of_reverse_read_and_blocks_sync(self):
+        with patch.dict(os.environ, {**ENV, "VEO_DELIVERY_PAUSED": "true"}), \
+                patch.object(directory, "teams", return_value=set()), \
+                patch.object(directory, "workspace_connection", return_value={"ok": True}) as reverse:
+            status, body = self.call("tenant_id=" + TENANT)
+            self.assertEqual(status, 200)
+            self.assertTrue(body["read_only"])
+            self.assertTrue(body["veo_connection"]["ok"])
+            self.assertTrue(body["delivery_paused"])
+            for resource in ("workforce", "automatic"):
+                self.assertEqual(self.call("tenant_id=" + TENANT + "&resource=" + resource),
+                                 (503, {"ok": False, "paused": True}))
+            reverse.assert_called_once_with(TENANT)
+
     def test_observed_identities_are_bounded_not_claimed_as_current_and_bots_are_removed(self):
         def read(path):
             if path.startswith("messages?"):
