@@ -3,9 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import html
-import json
 import math
-import urllib.parse
 
 import member_capacity
 import member_capacity_reports as reports
@@ -13,7 +11,7 @@ import veo_forecast
 import capacity_defaults
 import staff_capacity
 from automation_controls import chat_enabled
-from cloud_store import daily_poll_counts, daily_poll_active_users, enqueue_scheduled_action, request, allowed_chat_ids
+from cloud_store import daily_poll_counts, daily_poll_active_users, enqueue_scheduled_action, allowed_chat_ids
 from daily_automation import GROUPS, DAILY_REPORTS_CHAT_ID, MANILA
 
 VERSION = 4

@@ -29,7 +29,8 @@ def action(row):
 
 class ReviewedDealTests(unittest.TestCase):
     def test_team_auto_approval_is_identified_in_the_receipt_caption(self):
-        row=reviewed();row.update(auto_approved=True)
+        row=reviewed()
+        row.update(auto_approved=True)
         with patch.dict(os.environ,ENV),patch.object(workspace,'authoritative',return_value=row),patch('veo_directory.verify_identity'),patch.object(telegram_sender,'telegram_call',return_value={'message_id':1}) as sender:
             workspace.send(action(row))
         self.assertIn('Auto-approved by team policy: Supervisor',sender.call_args.args[1]['media'][0]['caption'])

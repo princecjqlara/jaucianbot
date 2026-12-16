@@ -10,7 +10,7 @@ import re
 from http import HTTPStatus
 from urllib.parse import parse_qs
 
-from cloud_http import authorized
+from cloud_http import authorized, delivery_paused
 from cloud_store import (
     allowed_chat_ids,
     archive_messages,
@@ -1320,6 +1320,13 @@ def warnings_route(environ, start_response):
 
 
 def app(environ, start_response):
+    # During account migration no request may claim work, acknowledge a webhook
+    # or repair a scheduler. Only the authenticated, tenant-bound directory is
+    # available. The public health check must still indicate an outage.
+    if delivery_paused():
+        if (environ.get("PATH_INFO") != "/api/veo/workspace"
+                or environ.get("REQUEST_METHOD") != "GET"):
+            return response(start_response, 503, {"ok": False, "paused": True})
     if environ.get("PATH_INFO") == "/api/veo/workspace":
         from veo_directory import route
         return route(environ, start_response, response)

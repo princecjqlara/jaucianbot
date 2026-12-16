@@ -11,7 +11,7 @@ import page_capacity
 import staff_capacity as capacity
 import tomorrow_capacity
 import workload_context as context
-from daily_automation import GROUPS, DAILY_REPORTS_CHAT_ID
+from daily_automation import GROUPS
 from postgres_archive import compile_request
 from test_wsgi import call_app
 
@@ -227,7 +227,7 @@ class WorkloadRecordsTests(unittest.TestCase):
     def test_http_requires_auth_scopes_groups_and_get_is_read_only(self):
         env = {"INSIGHTS_API_KEY": "key", "ALLOWED_CHAT_IDS": str(CHAT)}
         headers = {"Authorization": "Bearer key"}
-        with patch.dict(os.environ, env, clear=True), patch.object(context, "read", return_value=[]) as read, \
+        with patch.dict(os.environ, env, clear=True), patch.object(context, "read", return_value=[]), \
                 patch.object(context, "save", return_value={"ok": True}) as save:
             self.assertEqual(call_app("/api/reports/workload", query=f"group={CHAT}&date={END}")[0], 401)
             status, data = call_app("/api/reports/workload", query=f"group={CHAT}&date={END}", headers=headers)

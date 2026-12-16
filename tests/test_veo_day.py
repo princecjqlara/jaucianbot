@@ -110,7 +110,8 @@ class DayModelTests(unittest.TestCase):
 
     def mocked_guard(self, positive_value):
         p = person(1, [0] * 123 + [0, 0, 0, 1, 1])
-        for r in p["daily"][:-5]:r["attendance"] = "Unknown"
+        for r in p["daily"][:-5]:
+            r["attendance"] = "Unknown"
         replay = fast_replay([p])
         actual = {dt.date.fromisoformat(r["date"]): r["done_deals"] for r in p["daily"]}
         def candidate(target, end):
@@ -175,7 +176,8 @@ class ForecastHorizonTests(unittest.TestCase):
 
     def test_invalid_history_lags_are_rejected(self):
         for lag in (0, -1, .5, True):
-            with self.assertRaises(ValueError):cli.backtest([], END, END, history_lag_days=lag)
+            with self.assertRaises(ValueError):
+                cli.backtest([], END, END, history_lag_days=lag)
 
     def test_predict_passes_real_target_date_to_date_aware_engine(self):
         p = person(1, [1] * 3)
@@ -190,16 +192,20 @@ class ForecastHorizonTests(unittest.TestCase):
 
     def test_cli_defaults_replay_to_actual_saved_forecast_lag_and_allows_explicit_comparison(self):
         with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder);history = root/'history.json'
+            root = Path(folder)
+            history = root/'history.json'
             history.write_text(json.dumps({"combined":{"end_date":str(END), "members":[person(1,[1]*35)]}}),encoding='utf8')
             for explicit in (None, 1):
                 output=root/f'forecast-{explicit}.json'
                 args=['veo_forecast_cli.py','--history',str(history),'--work-date','2026-10-24','--backtest-start',str(END),'--output',str(output)]
-                if explicit is not None:args += ['--backtest-horizon-days',str(explicit)]
-                with patch('sys.argv',args),patch('builtins.print'):cli.main()
+                if explicit is not None:
+                    args += ['--backtest-horizon-days',str(explicit)]
+                with patch('sys.argv',args),patch('builtins.print'):
+                    cli.main()
                 saved=cli.read(output)
                 self.assertEqual(saved['forecast']['history_lag_calendar_days'],2)
                 self.assertEqual(saved['backtest']['history_lag_calendar_days'],explicit or 2)
 
 
-if __name__ == '__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

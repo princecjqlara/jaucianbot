@@ -1,13 +1,12 @@
 """Explicit Makata setup, isolated daily reporting and private subscription."""
 from __future__ import annotations
 import datetime as dt
-import html
 import os
 import re
 import urllib.parse
 
 from cloud_store import request, enqueue_scheduled_action, record_automation_marker, daily_poll_counts, receipt_messages
-from daily_automation import MAKATA, MAKATA_CHAT_ID, SUNO_GROUPS, AVAILABILITY_GROUPS, DAILY_REPORTS_CHAT_ID, MANILA, queue_daily_polls, money, split_message
+from daily_automation import MAKATA, MAKATA_CHAT_ID, SUNO_GROUPS, DAILY_REPORTS_CHAT_ID, MANILA, queue_daily_polls, money, split_message
 
 RECIPIENT_USERNAME = "mmadss25"
 
@@ -292,7 +291,6 @@ def queue_reports(now: dt.datetime, approved: set[int]) -> int:
     from automation_controls import chat_enabled
     if not enabled() or MAKATA_CHAT_ID not in approved or not chat_enabled(MAKATA_CHAT_ID):
         return 0
-    local = now.astimezone(MANILA)
     import nightly_reports
     day = nightly_reports.report_date(now)
     if day is None:

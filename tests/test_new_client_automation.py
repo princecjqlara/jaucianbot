@@ -542,18 +542,22 @@ class VeoRotationTests(unittest.TestCase):
             ("contact_identity_map", {}), ("new_client_reply_messages", []),
         ):
             patcher = patch(f"new_client_automation.{target}", return_value=value)
-            patcher.start(); self.addCleanup(patcher.stop)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.update_patcher = patch("new_client_automation.update_new_client_action", return_value=True)
-        self.update = self.update_patcher.start(); self.addCleanup(self.update_patcher.stop)
+        self.update = self.update_patcher.start()
+        self.addCleanup(self.update_patcher.stop)
         self.enqueue_patcher = patch("new_client_automation.enqueue_scheduled_action", return_value=True)
-        self.enqueue = self.enqueue_patcher.start(); self.addCleanup(self.enqueue_patcher.stop)
+        self.enqueue = self.enqueue_patcher.start()
+        self.addCleanup(self.enqueue_patcher.stop)
 
     def queue(self):
         return queue_new_client_assignments(NOW, {VEO_CHAT})
 
     def test_timeout_is_exactly_30_minutes_from_first_delivery_and_pauses_member(self):
         stale = veo_assignment(1, 11, "client", 1, status="pending", assigned_at=NOW-dt.timedelta(minutes=30))
-        self.history.append(stale); self.contacts.extend([contact("client", "2026-01-01"), contact("fresh", "2026-01-02")])
+        self.history.append(stale)
+        self.contacts.extend([contact("client", "2026-01-01"), contact("fresh", "2026-01-02")])
         self.assertEqual(self.queue(), 1)
         self.assertEqual(stale["payload"]["new_client_cancelled_reason"], "working_not_confirmed_within_30_minutes")
         payload = self.enqueue.call_args.kwargs["payload"]
@@ -563,29 +567,36 @@ class VeoRotationTests(unittest.TestCase):
 
     def test_no_timeout_one_second_before_deadline(self):
         current = veo_assignment(1, 11, "client", 1, status="pending", assigned_at=NOW-dt.timedelta(minutes=29, seconds=59))
-        self.history.append(current); self.contacts.append(contact("client", "2026-01-01"))
+        self.history.append(current)
+        self.contacts.append(contact("client", "2026-01-01"))
         self.assertEqual(self.queue(), 0)
-        self.update.assert_not_called(); self.enqueue.assert_not_called()
+        self.update.assert_not_called()
+        self.enqueue.assert_not_called()
 
     def test_queue_age_and_repeated_delivery_do_not_change_first_delivery_deadline(self):
         current = veo_assignment(1, 11, "client", 1, status="pending", assigned_at=NOW-dt.timedelta(hours=2))
         current["payload"]["_first_delivery_at"] = (NOW-dt.timedelta(minutes=30)).isoformat()
         current["sent_at"] = (NOW-dt.timedelta(minutes=1)).isoformat()
-        self.history.append(current); self.contacts.append(contact("client", "2026-01-01"))
+        self.history.append(current)
+        self.contacts.append(contact("client", "2026-01-01"))
         self.assertEqual(self.queue(), 1)
         self.assertEqual(self.enqueue.call_args.kwargs["payload"]["new_client_assignee_id"], 22)
 
     def test_recent_first_delivery_does_not_timeout_old_queue_entry(self):
         current = veo_assignment(1, 11, "client", 1, status="pending", assigned_at=NOW-dt.timedelta(hours=2))
         current["payload"]["_first_delivery_at"] = (NOW-dt.timedelta(minutes=10)).isoformat()
-        self.history.append(current); self.contacts.append(contact("client", "2026-01-01"))
-        self.assertEqual(self.queue(), 0); self.update.assert_not_called()
+        self.history.append(current)
+        self.contacts.append(contact("client", "2026-01-01"))
+        self.assertEqual(self.queue(), 0)
+        self.update.assert_not_called()
 
     def test_undelivered_client_does_not_start_timeout(self):
         current = veo_assignment(1, 11, "client", 1, status="pending", assigned_at=NOW-dt.timedelta(hours=2))
         current["sent_at"] = None
-        self.history.append(current); self.contacts.append(contact("client", "2026-01-01"))
-        self.assertEqual(self.queue(), 0); self.update.assert_not_called()
+        self.history.append(current)
+        self.contacts.append(contact("client", "2026-01-01"))
+        self.assertEqual(self.queue(), 0)
+        self.update.assert_not_called()
 
     def test_ready_member_keeps_receiving_clients_while_peer_waits_for_ack(self):
         self.history.extend([
@@ -670,7 +681,8 @@ class VeoRotationTests(unittest.TestCase):
         self.assertEqual(alex["offers_today"], 1)
         self.assertEqual(alex["acknowledged_today"], 0)
         self.assertEqual(bea["state"], "ready_for_assignment")
-        self.update.assert_not_called(); self.enqueue.assert_not_called()
+        self.update.assert_not_called()
+        self.enqueue.assert_not_called()
 
     def test_status_explains_empty_pool_and_pending_reply_after_cooldown(self):
         timed_out = veo_assignment(1, 11, "missed", 1, cancelled_reason="working_not_confirmed_within_30_minutes")
@@ -719,7 +731,8 @@ class VeoRotationTests(unittest.TestCase):
         self.assertEqual(status["reply_deadline_minutes"], 30)
         self.assertEqual(status["ready_today"], 1)
         self.assertEqual(status["paused_members"], [{"user_id": 11, "name": "Alex"}])
-        self.update.assert_not_called(); self.enqueue.assert_not_called()
+        self.update.assert_not_called()
+        self.enqueue.assert_not_called()
 
 
 if __name__ == "__main__":

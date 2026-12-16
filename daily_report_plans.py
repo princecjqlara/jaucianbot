@@ -7,7 +7,7 @@ import datetime as dt
 import urllib.parse
 
 from cloud_store import daily_poll_counts, enqueue_scheduled_action, request, record_automation_marker
-from daily_automation import AVAILABILITY_GROUPS, DAILY_REPORTS_CHAT_ID, MANILA, TRABAWHO_CHAT_ID, SUNO_GROUPS, money, split_message
+from daily_automation import AVAILABILITY_GROUPS, DAILY_REPORTS_CHAT_ID, MANILA, SUNO_GROUPS, money, split_message
 
 
 def plan_lines(chat_id: int, work_date: dt.date, count: dict | None, *, heading: str = "TOMORROW'S TEAM PLAN") -> list[str]:

@@ -14,9 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import member_capacity
 import recent_capacity
-from cloud_store import archive_status, poll_answers_for_range, receipt_messages, song_jobs
+from cloud_store import archive_status, poll_answers_for_range, receipt_messages, song_jobs as song_jobs
 from cloud_store import enqueue_scheduled_action, record_automation_marker, request, allowed_chat_ids
-from daily_automation import DAILY_REPORTS_CHAT_ID, MANILA, TRABAWHO, TRABAWHO_CHAT_ID, SUNO_GROUPS
+from daily_automation import DAILY_REPORTS_CHAT_ID, MANILA, TRABAWHO_CHAT_ID, SUNO_GROUPS
 from receipt_parser import collect_receipts
 
 VERSION = 2

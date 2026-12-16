@@ -77,19 +77,27 @@ class AutomaticTeamsTests(unittest.TestCase):
     def test_forwarded_stale_bot_disabled_and_unapproved_commands_cannot_link(self):
         cases = []
         for field, value in [('forward_origin', {'type': 'user'}), ('date', 0)]:
-            update = self.update(); update['message'][field] = value; cases.append(update)
-        update = self.update(); update['message']['from']['is_bot'] = True; cases.append(update)
-        update = self.update(); update['message']['chat']['id'] = -999; cases.append(update)
+            update = self.update()
+            update['message'][field] = value
+            cases.append(update)
+        update = self.update()
+        update['message']['from']['is_bot'] = True
+        cases.append(update)
+        update = self.update()
+        update['message']['chat']['id'] = -999
+        cases.append(update)
         with patch.dict(os.environ, ENV), patch('veo_directory.teams', return_value={CHAT}), \
                 patch('veo_directory.verify_identity') as verify, patch('veo_intake.open_request') as http:
             for update in cases:
                 self.assertIsNone(automatic.handle(update, {CHAT}, self.now))
             with patch.dict(os.environ, {'VEO_WORKSPACE_ENABLED': 'false'}):
                 self.assertIsNone(automatic.handle(self.update(), {CHAT}, self.now))
-            verify.assert_not_called(); http.assert_not_called()
+            verify.assert_not_called()
+            http.assert_not_called()
 
     def test_group_link_sends_code_privately_after_verifying_that_group(self):
-        update = self.update(); update['message']['text'] = '/link'
+        update = self.update()
+        update['message']['text'] = '/link'
         with patch.dict(os.environ, ENV), patch('veo_directory.teams', return_value={CHAT}), \
                 patch('veo_directory.verify_identity', return_value={'verified': True}) as verify, \
                 patch('telegram_sender.telegram_call', return_value={'message_id': 9}) as send, \

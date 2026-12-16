@@ -7,11 +7,10 @@ from collections import Counter
 from unittest.mock import patch
 from urllib.parse import parse_qs
 
-import app
 import cloud_store
 import member_presence
 import member_warnings as warnings
-from daily_automation import GROUPS, DAILY_REPORTS_CHAT_ID as TARGET, MANILA
+from daily_automation import GROUPS, DAILY_REPORTS_CHAT_ID as TARGET
 from postgres_archive import compile_request
 from test_wsgi import call_app
 

@@ -223,7 +223,8 @@ def send(action: dict) -> dict:
         def amount(key):
             minor = int(data.get(key) or 0)
             return f"{minor // 100:,}.{minor % 100:02d} {currency}"
-        name = lambda key: str(data.get(key) or "Unknown").replace("\n", " ")[:70]
+        def name(key):
+            return str(data.get(key) or "Unknown").replace("\n", " ")[:70]
         direct = data.get("approval_mode") == "supervisor_submission"
         authorization = ("Submitted by: " + name("reviewer_name") + " (" + str(data["submitted_by_role"]).replace("_", " ") + ")") if direct else ("Auto-approved by team policy: " if data.get("auto_approved") is True else "Approved by: ") + name("reviewer_name")
         caption = "\n".join(["Close Deal recorded" if kind == "closed" else "Done Deal recorded", "",

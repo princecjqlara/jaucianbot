@@ -1,4 +1,3 @@
-import copy
 import datetime as dt
 import unittest
 from unittest.mock import patch

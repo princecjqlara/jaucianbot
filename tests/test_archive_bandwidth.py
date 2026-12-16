@@ -4,7 +4,6 @@ import urllib.parse
 from unittest.mock import patch
 
 import cloud_store
-from app import app
 from test_wsgi import call_app
 from daily_automation import DAILY_REPORTS_CHAT_ID, queue_daily_closeout
 

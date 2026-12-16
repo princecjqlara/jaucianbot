@@ -4,7 +4,6 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-import app
 import daily_automation as daily
 import done_deal_summary as summary
 import done_deal_tracking as tracking

@@ -49,7 +49,8 @@ class GuardedAdvancedTests(unittest.TestCase):
         tied = self.mocked_choice([member(1, [0] * 63)], old=1, new=1)
         self.assertEqual(tied["person_choices"]["1"]["selected_model"], model.control.POLICY)
         sparse = member(1, [0] * 63)
-        for r in sparse["daily"][:-2]:r["attendance"] = "Unknown"
+        for r in sparse["daily"][:-2]:
+            r["attendance"] = "Unknown"
         result = self.mocked_choice([sparse])
         self.assertEqual(result["person_choices"]["1"]["scored_person_days"], 2)
         self.assertEqual(result["person_choices"]["1"]["selected_model"], model.control.POLICY)

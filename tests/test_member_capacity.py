@@ -3,10 +3,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import app
 import cloud_store
 import member_capacity as capacity
-from daily_automation import GROUPS, MANILA
+from daily_automation import GROUPS
 from test_wsgi import call_app
 
 CHAT = -1004423057797

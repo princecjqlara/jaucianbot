@@ -18,7 +18,8 @@ from cloud_store import (
 )
 from deal_parser import (
     CLOSE_RE, DONE_MARKER_RE, PAGE_RE, PRICE_RE, author_identity, collect_deals,
-    normalize_page, parse_close_count, parse_page, parse_price,
+    normalize_page as normalize_page, parse_close_count,
+    parse_page as parse_page, parse_price as parse_price,
 )
 
 

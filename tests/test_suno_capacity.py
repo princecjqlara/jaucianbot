@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import app
 import suno_capacity as capacity
-from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, TRABAWHO_CHAT_ID as CHAT, MANILA
+from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, TRABAWHO_CHAT_ID as CHAT
 from test_wsgi import call_app
 
 START = dt.date(2026, 10, 11)
@@ -123,7 +123,8 @@ class SunoCapacityTests(unittest.TestCase):
         self.assertIsNone(m["on_time_percent"])
 
     def test_wrong_group_and_future_or_unconfirmed_uploads_are_not_delivery_evidence(self):
-        other = job(START, 1); other["chat_id"] = -123
+        other = job(START, 1)
+        other["chat_id"] = -123
         future = job(END + dt.timedelta(days=1), 2)
         upload = job(START, 3, song_completion_message_id=None)
         p = capacity.summarize([], [], [other, future, upload], START, END)

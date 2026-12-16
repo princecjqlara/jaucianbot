@@ -1,7 +1,7 @@
-"""Telegram controls for the authoritative Tokko assignment queue.
+"""Telegram controls for the authoritative VEO assignment queue.
 
 No separate Telegram client owner is stored. Commands and bound buttons call
-Tokko; only the existing scheduled outbox publishes group messages.
+VEO. Only the existing scheduled outbox publishes group messages.
 """
 from __future__ import annotations
 import datetime as dt
@@ -46,15 +46,21 @@ def call(action: str, *, user: int = 0, chat: int = 0, data: dict | None = None,
         with open_request(req, timeout=timeout) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
-        if error.code in {400, 403, 409}:
-            try:
-                message = json.loads(error.read(4096)).get("error", "Refresh the assignment menu in Tokko")
-            except (ValueError, TypeError):
-                message = "Refresh the assignment menu in Tokko"
-            raise IntakeScopeChanged(str(message)[:200]) from error
-        raise RuntimeError("Tokko assignments are temporarily unavailable") from error
+        with error:
+            if error.code in {400, 403, 409}:
+                try:
+                    payload = json.loads(error.read(4096))
+                except (ValueError, TypeError, OSError):
+                    payload = None
+                message = payload.get("error") if isinstance(payload, dict) else None
+                if not isinstance(message, str) or not message.strip():
+                    message = "Use /clients to refresh your VEO assignment menu."
+                raise IntakeScopeChanged(message[:200]) from error
+        raise RuntimeError("VEO assignments are temporarily unavailable") from error
     except (OSError, ValueError, TypeError) as error:
-        raise RuntimeError("Tokko assignments are temporarily unavailable") from error
+        raise RuntimeError("VEO assignments are temporarily unavailable") from error
+    if not isinstance(result, dict):
+        raise RuntimeError("VEO assignments are temporarily unavailable")
     if result.get("ok") is not True or result.get("tenant_id") != tenant:
         raise RuntimeError("Tokko assignment tenant did not match")
     return result
@@ -75,12 +81,14 @@ def handle(update: dict, allowed: set[int], now: dt.datetime) -> str | None:
     action, data = None, {}
     if callback:
         value = str(callback.get("data") or "")
-        if re.fullmatch(r"vi:[a-f0-9-]{36}", value):
-            uuid.UUID(value[3:]);action, data = "callback", {"token_id": value[3:]}
+        if value.startswith("vi:"):
+            if not re.fullmatch(r"vi:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", value):
+                return "Use /clients to refresh your VEO assignment buttons."
+            action, data = "callback", {"token_id": value[3:]}
         elif value in {"cw:ready", "cw:busy"}:
             action = value.split(":")[1]
         elif value.startswith("cw:"):
-            return "Use /clients for current Tokko assignment buttons. This older button cannot change a client."
+            return "Use /clients for current VEO assignment buttons. This older button cannot change a client."
         else:
             return None
     else:
@@ -120,7 +128,7 @@ def handle(update: dict, allowed: set[int], now: dt.datetime) -> str | None:
     enqueue_scheduled_action(chat_id=chat, action_type="message", scheduled_for=now,
         dedupe_key=f"veo-intake-reply:{tenant}:{result['request_id']}", payload={"veo_intake_request_id": result["request_id"],
             "veo_intake_user_id": user["id"], "veo_tenant_id": tenant, "text": "Tokko assignment controls; current access checked at delivery"})
-    return str(result.get("feedback") or "Saved in Tokko. Your refreshed controls will appear here shortly.")[:200]
+    return str(result.get("feedback") or "Saved in VEO. Your refreshed controls will appear here shortly.")[:200]
 
 
 def queue(now: dt.datetime, allowed: set[int]) -> int:

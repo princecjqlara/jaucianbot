@@ -8,7 +8,7 @@ import os
 import urllib.error
 import urllib.request
 
-from daily_automation import TRABAWHO_CHAT_ID, SUNO_GROUPS
+from daily_automation import SUNO_GROUPS
 from automation_controls import chat_enabled
 
 

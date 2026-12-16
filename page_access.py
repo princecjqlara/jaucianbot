@@ -9,7 +9,7 @@ import urllib.parse
 import time
 
 from cloud_store import enqueue_scheduled_action, request
-from daily_automation import AVAILABILITY_GROUPS as GROUPS, TRABAWHO_CHAT_ID
+from daily_automation import AVAILABILITY_GROUPS as GROUPS
 
 _suno_pages_cache = None
 

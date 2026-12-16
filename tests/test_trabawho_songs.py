@@ -67,11 +67,14 @@ class SongTests(unittest.TestCase):
         for hours, stage in expected:
             self.assertEqual(songs.due_stage(job(), NOW + dt.timedelta(hours=hours)), stage)
         self.assertIsNone(songs.due_stage(job(), NOW - dt.timedelta(seconds=1)))
-        finished = job(); finished["payload"]["song_completed_at"] = NOW.isoformat()
+        finished = job()
+        finished["payload"]["song_completed_at"] = NOW.isoformat()
         self.assertIsNone(songs.due_stage(finished, NOW + dt.timedelta(days=1)))
 
     def test_mentions_are_escaped_countdown_and_deadline_are_explicit(self):
-        task = job(); task["payload"]["song_assignee_name"] = "<Alex>"; task["payload"]["song_contact_name"] = "A & B"
+        task = job()
+        task["payload"]["song_assignee_name"] = "<Alex>"
+        task["payload"]["song_contact_name"] = "A & B"
         text = songs.notice_text(task, NOW + dt.timedelta(hours=20))
         self.assertIn("4h 00m", text)
         self.assertIn("&lt;Alex&gt;", text)
@@ -145,7 +148,8 @@ class SongTests(unittest.TestCase):
         self.assertTrue(enqueue.call_args.kwargs["dedupe_key"].endswith(":overdue-0"))
 
     def test_completed_job_suppresses_already_queued_notices(self):
-        task = job(); task["payload"]["song_completed_at"] = NOW.isoformat()
+        task = job()
+        task["payload"]["song_completed_at"] = NOW.isoformat()
         action = {"chat_id": CHAT, "payload": {"song_job_id": 100, "song_stage": "start"}}
         with patch("trabawho_songs.song_job_state", return_value=task):
             self.assertFalse(songs.song_notice_delivery_allowed(action, NOW))
@@ -187,7 +191,8 @@ class SongTests(unittest.TestCase):
         self.assertEqual(request.call_args.args[1]["payload"]["song_token"], "ABCD1234")
 
     def test_daily_song_summary_tracks_late_confirmations_and_outstanding_jobs(self):
-        finished = job(); finished["id"] = 101
+        finished = job()
+        finished["id"] = 101
         finished["payload"]["song_completed_at"] = (NOW + dt.timedelta(hours=25)).isoformat()
         with patch("trabawho_songs.song_jobs", return_value=[job(), finished]):
             lines = songs.song_report_lines(dt.date(2026, 10, 9), NOW + dt.timedelta(hours=26))

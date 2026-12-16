@@ -5,7 +5,6 @@ import unittest
 from contextlib import ExitStack
 from unittest.mock import patch
 
-import app
 import capacity_defaults
 import daily_automation as daily
 import makata_automation as makata

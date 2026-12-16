@@ -12,13 +12,12 @@ import client_workflow as workflow
 import cloud_store
 import new_client_automation as clients
 import ready_availability as ready
-import telegram_sender
 import trabawho_songs as songs
 import manage_webhook
 from daily_automation import AVAILABILITY_GROUPS, TRABAWHO_CHAT_ID
 from postgres_archive import compile_request
 from test_wsgi import call_app
-from test_member_performance import offer, report, members, sale, DELIVERED, NOW as REPORT_NOW
+from test_member_performance import offer, report, members, sale, DELIVERED
 
 CHAT = ready.OLLIE
 NOW = dt.datetime(2026, 10, 14, 2, tzinfo=dt.timezone.utc)
@@ -232,7 +231,8 @@ class ClientWorkflowTests(unittest.TestCase):
         self.assertNotIn("Page 2/5", text)
         self.assertIn("&lt;&amp;&gt;", text)
         self.assertEqual(text.count("No editor"), 55)
-        import html, re
+        import html
+        import re
         for part in workflow.directory_parts(text):
             self.assertLessEqual(len(html.unescape(re.sub(r"<[^>]*>", "", part)).encode("utf-16-le")) // 2, 4096)
         self.assertNotIn("Previous", str(markup))

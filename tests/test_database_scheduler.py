@@ -8,6 +8,40 @@ from test_wsgi import call_app
 
 
 class SchedulerRouteTests(unittest.TestCase):
+    def test_migration_pause_cannot_claim_repair_or_acknowledge(self):
+        with patch.dict("os.environ", {"VEO_DELIVERY_PAUSED": "true"}), \
+                patch("database_scheduler._connect") as connect, patch("app.dispatch_route") as dispatch, \
+                patch("app.webhook_route") as webhook, patch("veo_workspace.receive") as receive:
+            for path, method in [("/api/cron/dispatch", "GET"), ("/api/health", "GET"),
+                                 ("/api/scheduler", "POST"), ("/api/webhook", "POST"),
+                                 ("/api/veo/handoff", "POST")]:
+                status, body = call_app(path, method=method)
+                self.assertEqual((status, body), (503, {"ok": False, "paused": True}))
+            with self.assertRaisesRegex(scheduler.SchedulerError, "delivery_paused"):
+                scheduler.configure_scheduler({-100123})
+            for operation in [connect, dispatch, webhook, receive]:
+                operation.assert_not_called()
+
+    def test_migration_directory_requires_authorization_and_rejects_other_resources(self):
+        tenant = "00000000-0000-4000-8000-000000000001"
+        headers = {"Authorization": "Bearer test-bridge"}
+        with patch.dict("os.environ", {"VEO_DELIVERY_PAUSED": "true", "VEO_WORKSPACE_ENABLED": "true",
+                                      "VEO_JAUCIAN_SECRET": "test-bridge", "VEO_WORKSPACE_TENANT_ID": tenant}), \
+                patch("veo_directory.directory", return_value={"read_only": True}) as read:
+            path = "/api/veo/workspace"
+            self.assertEqual(call_app(path)[0], 401)
+            self.assertEqual(call_app(path, headers=headers, query="tenant_id=" + tenant + "&resource=identity")[0], 503)
+            self.assertEqual(call_app(path, headers=headers, query="tenant_id=" + tenant)[0], 200)
+            read.assert_called_once_with(tenant)
+
+    def test_future_scheduler_uses_the_verified_workspace_account(self):
+        self.assertEqual(scheduler.DISPATCH_URL, "https://veo-jaucian.vercel.app/api/cron/dispatch")
+        with patch.dict("os.environ", {"VEO_JAUCIAN_ORIGIN": "https://other.test"}), \
+                patch("database_scheduler._connect") as connect:
+            with self.assertRaisesRegex(scheduler.SchedulerError, "unexpected_dispatch_host"):
+                scheduler.configure_scheduler({-100123})
+            connect.assert_not_called()
+
     def setUp(self):
         env = patch.dict("os.environ", {"INSIGHTS_API_KEY": "correct", "ALLOWED_CHAT_IDS": "-100123"})
         env.start()
@@ -22,7 +56,7 @@ class SchedulerRouteTests(unittest.TestCase):
             repair.assert_not_called()
 
     def test_read_does_not_install_or_run_dispatcher(self):
-        with patch("database_scheduler.scheduler_status", return_value={"configured": False}) as read, \
+        with patch("database_scheduler.scheduler_status", return_value={"configured": False}), \
                 patch("database_scheduler.configure_scheduler") as repair, patch("app.deliver_due_actions") as deliver:
             status, body = call_app("/api/scheduler", headers={"Authorization": "Bearer correct"})
         self.assertEqual(status, 200)

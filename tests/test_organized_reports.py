@@ -1,14 +1,12 @@
-import copy
 import datetime as dt
 import os
 import unittest
 from unittest.mock import patch
 
-import app
 import organized_reports as reports
 import report_topics
 import veo_forecast
-from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, TRABAWHO_CHAT_ID as SUNO, GROUPS
+from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, TRABAWHO_CHAT_ID as SUNO
 from test_wsgi import call_app
 from test_page_capacity_reports import fixture_inputs
 
@@ -108,7 +106,6 @@ class OrganizedReportsTests(unittest.TestCase):
         self.assertNotIn("delivery dates", text)
 
     def test_staffing_board_edits_when_votes_change_and_is_quiet_when_unchanged(self):
-        teams = {VEO}
         action = {"chat_id": TARGET, "payload": {"organized_staffing_date": "2026-10-22",
             "organized_staffing_version": reports.VERSION,
             "report_source_ids": [VEO], "report_source_chat_id": VEO}, "repeat_interval_minutes": 5}

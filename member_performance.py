@@ -72,7 +72,8 @@ def build_client_performance(history, entries, config, start, end, now):
     identities = {r["payload"]["new_client_contact_id"]: contact_key(r) for r in offers
                   if r["payload"].get("new_client_contact_id") and
                   (r["payload"].get("new_client_contact_identity") or r["payload"].get("new_client_contact_psid"))}
-    key = lambda r: identities.get(r["payload"].get("new_client_contact_id"), contact_key(r))
+    def key(r):
+        return identities.get(r["payload"].get("new_client_contact_id"), contact_key(r))
 
     def person(user_id, name=None):
         if user_id is None:

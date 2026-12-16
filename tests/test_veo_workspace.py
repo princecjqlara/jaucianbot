@@ -304,7 +304,8 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(send.call_args.args[1]["photo"], row["photo_url"])
         row["paid_minor"] = 9999
         with patch.object(workspace, "allowed_chat_ids", return_value=set(GROUPS)), patch.object(workspace, "chat_enabled", return_value=True):
-            with self.assertRaises(ValueError): workspace.validate(row)
+            with self.assertRaises(ValueError):
+                workspace.validate(row)
 
     def test_receipt_details_are_sent_after_photo_checkpoint_and_include_source_and_notes(self):
         row = {**fixture(), "receipt_kind": "done", "receipt_id": "receipt-id", "page_name": "VEO One", "lead_stage": "qualified",

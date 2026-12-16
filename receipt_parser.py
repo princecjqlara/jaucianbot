@@ -75,11 +75,12 @@ def parse_receipt(text: str | None) -> dict:
 
 def receipt_topic_rows(rows: list[dict], topic: int = 4) -> tuple[list[dict], list[dict]]:
     """Exports omit thread IDs; reconstruct membership only from reply ancestors."""
+    def priority(r):
+        return (r.get("edited_utc") or r.get("sent_utc") or "", r.get("source") == "bot")
+
     by_id = {}
     for row in rows:
         previous = by_id.get(row["message_id"])
-        priority = lambda r: (r.get("edited_utc") or r.get("sent_utc") or "",
-                              r.get("source") == "bot")
         if previous is None or priority(row) >= priority(previous):
             by_id[row["message_id"]] = row
     selected, unresolved = [], []

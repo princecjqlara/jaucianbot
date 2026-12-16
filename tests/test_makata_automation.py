@@ -32,7 +32,8 @@ class MakataAutomationTests(unittest.TestCase):
                   patch.object(makata, "MAKATA", self.config),
                   patch.dict("os.environ", {"ALLOWED_CHAT_IDS": f"{CHAT},{OLD},{TARGET}",
                     "AUTOMATION_CHAT_IDS": f"{CHAT},{OLD},{TARGET}", "NEW_CLIENT_READY_ENABLED": "true"})):
-            p.start(); self.addCleanup(p.stop)
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_user_supplied_topics_are_preserved(self):
         self.assertEqual({k:self.config[k] for k in ("general","announcements","receipts","contact_thread")},
@@ -107,7 +108,8 @@ class MakataAutomationTests(unittest.TestCase):
         call.assert_called_once_with("createForumTopic",{"chat_id":CHAT,"name":"SONGS"})
         a["chat_id"]=OLD
         with patch.object(sender,"telegram_call") as call:
-            with self.assertRaises(sender.TelegramError): sender.send_scheduled_action(a)
+            with self.assertRaises(sender.TelegramError):
+                sender.send_scheduled_action(a)
             call.assert_not_called()
 
     def private_start(self,uid=99,username="mmadss25"):
@@ -128,7 +130,8 @@ class MakataAutomationTests(unittest.TestCase):
         with patch.object(makata,"_save",return_value={"chat_id":99,"username":"mmadss25"}), \
                 patch.object(makata,"request") as db,patch.object(makata,"enqueue_scheduled_action") as queue:
             self.assertFalse(makata.register_private(self.private_start(uid=100),{CHAT},NOW))
-            db.assert_not_called(); queue.assert_not_called()
+            db.assert_not_called()
+            queue.assert_not_called()
 
     def test_private_hello_also_registers_but_group_messages_and_spoofed_senders_do_not(self):
         update = self.private_start()
@@ -271,8 +274,12 @@ class MakataAutomationTests(unittest.TestCase):
 
     def test_daily_report_targets_only_daily_reports_and_verified_private_recipient(self):
         saved={}
-        def save(key,payload,now): saved[key]=payload; return payload
-        def mark(chat,key,now): saved[key]={}; return True
+        def save(key,payload,now):
+            saved[key]=payload
+            return payload
+        def mark(chat,key,now):
+            saved[key]={}
+            return True
         with patch.object(makata,"recipient",return_value={"chat_id":99,"username":"mmadss25"}), \
                 patch.object(makata,"_read",side_effect=saved.get),patch.object(makata,"_save",side_effect=save), \
                 patch.object(makata,"build_report",return_value="Makata only") as build, \

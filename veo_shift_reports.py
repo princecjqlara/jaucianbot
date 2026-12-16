@@ -81,7 +81,8 @@ def period(now: dt.datetime) -> tuple[dt.date, str, dt.datetime] | None:
 
 def split_lines(lines: list[str], limit=3500) -> list[str]:
     parts, current = [], ""
-    size = lambda text: len(text.encode("utf-16-le")) // 2
+    def size(text):
+        return len(text.encode("utf-16-le")) // 2
     for line in lines:
         line = str(line)
         while size(line) > limit:

@@ -434,7 +434,9 @@ class DailyAutomationTests(unittest.TestCase):
             self.assertEqual(reminders.call_count, 7)
 
     def test_vercel_cron_covers_midnight_and_every_hour(self):
-        config = json.loads((Path(__file__).resolve().parents[1] / "vercel.json").read_text())
+        root = Path(__file__).resolve().parents[1]
+        scheduled = root / "vercel.scheduled.json"
+        config = json.loads(scheduled.read_text())
         self.assertEqual(
             {(job["path"], job["schedule"]) for job in config["crons"]},
             {("/api/cron/dispatch", f"0 {hour} * * *") for hour in range(24)}

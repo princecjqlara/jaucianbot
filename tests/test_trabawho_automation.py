@@ -224,8 +224,10 @@ class TrabawhoAutomationTests(unittest.TestCase):
                 **changes,
             }}
         wrong = offer(1, new_client_contact_page_id="suno:pnhzpeyzpwsmwcuafgpw")
-        cancelled = offer(2); cancelled["status"] = "cancelled"
-        queued = offer(3); queued["sent_at"] = None
+        cancelled = offer(2)
+        cancelled["status"] = "cancelled"
+        queued = offer(3)
+        queued["sent_at"] = None
         valid = offer(4)
         duplicate = offer(5, new_client_contact_identity="client-4", new_client_acknowledged_at=NOW.isoformat())
         with patch("trabawho_automation.new_client_actions", return_value=[wrong, cancelled, queued, valid, duplicate]):

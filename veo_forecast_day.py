@@ -95,7 +95,8 @@ class _Replay:
             return self.feature_cache[key]
         rows = [(day, value) for day, value in self.observations[uid] if end - dt.timedelta(days=27) <= day <= end]
         recent = [(day, value) for day, value in rows if day >= end - dt.timedelta(days=6)]
-        mean = lambda values: (sum(y for _, y in values) + .6) / (len(values) + 3)
+        def mean(values):
+            return (sum(y for _, y in values) + .6) / (len(values) + 3)
         chance = (sum(y > 0 for _, y in rows) + .48) / (len(rows) + 3)
         pred = self._base(end)[1][uid]["planning_average_per_day"]
         peers = [(day, value) for other, observed in self.observations.items() if other != uid

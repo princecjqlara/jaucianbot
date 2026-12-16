@@ -7,7 +7,7 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler
 
-from cloud_http import send_json
+from cloud_http import delivery_paused, send_json
 from cloud_store import allowed_chat_ids, save_update
 
 
@@ -16,6 +16,8 @@ MAX_BODY_BYTES = 1_000_000
 
 class handler(BaseHTTPRequestHandler):
     def do_POST(self):
+        if delivery_paused():
+            return send_json(self, 503, {"ok": False, "paused": True})
         secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET")
         supplied = self.headers.get("X-Telegram-Bot-Api-Secret-Token")
         if not secret:

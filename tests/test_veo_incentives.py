@@ -1,4 +1,3 @@
-import datetime as dt
 import unittest
 from unittest.mock import patch
 import veo_incentives

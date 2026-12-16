@@ -49,11 +49,13 @@ class ShiftTests(unittest.TestCase):
             shifts.send_availability(action)
             self.assertEqual(send.call_args.args[1]['message_thread_id'], GROUPS[CHAT]['active'])
             data['teams'][0]['telegram_groups'] = []
-            with self.assertRaises(shifts.ReportScopeChanged): shifts.send_availability(action)
+            with self.assertRaises(shifts.ReportScopeChanged):
+                shifts.send_availability(action)
             self.assertEqual(send.call_count, 1)
 
     def test_quota_reminders_show_team_and_personal_remaining_targets_and_authoritative_rate(self):
-        data = report(); worker = data["teams"][0]["workers"][0]
+        data = report()
+        worker = data["teams"][0]["workers"][0]
         worker["salary"].update(closed=1, done=0, target=2, rate=35, provisional=True)
         text = "\n".join(shifts.lines(data, data["teams"][0], "16"))
         self.assertIn("Closed 2/3 | Done 1/3", text)
@@ -65,11 +67,13 @@ class ShiftTests(unittest.TestCase):
         self.assertIn("40% final", text)
 
     def test_no_ad_zero_operating_quota_does_not_invent_zero_target_commission(self):
-        data = report(); worker = data["teams"][0]["workers"][0]
+        data = report()
+        worker = data["teams"][0]["workers"][0]
         worker["salary"].update(closed=0, done=0, target=1, operating_quota=0, production_capacity=1, rate=35, provisional=True)
         text = "\n".join(shifts.lines(data, data["teams"][0], "16"))
         self.assertIn("no funded work right now", text)
-        self.assertIn("35%", text); self.assertNotIn("Quota reached:", text)
+        self.assertIn("35%", text)
+        self.assertNotIn("Quota reached:", text)
 
     def test_report_includes_canonical_poll_and_mapping_warnings_without_publishing_salary(self):
         data = report()
@@ -96,7 +100,8 @@ class ShiftTests(unittest.TestCase):
             self.assertIn("please add a delay reason", "\n".join(shifts.lines(data, data["teams"][0], "16")))
 
     def test_report_without_custom_topic_uses_the_existing_announcements_topic(self):
-        data = report(); data["teams"][0]["thread_id"] = None
+        data = report()
+        data["teams"][0]["thread_id"] = None
         action = {"chat_id": CHAT, "payload": {"veo_report_date": "2026-11-06", "veo_team_id": "team", "veo_report_signature": "allowed", "veo_report_text": "snapshot", "veo_report_part": 0, "veo_report_parts": 1}}
         with patch.object(workspace, "reporting", return_value=data), patch("telegram_sender.telegram_call", return_value={"message_id": 12}) as send:
             shifts.send(action)
@@ -180,7 +185,8 @@ class ShiftTests(unittest.TestCase):
 
 class FriendlyReportTests(unittest.TestCase):
     def test_normal_report_is_short_and_does_not_repeat_policy_or_list_every_client(self):
-        data=report(); worker=data['teams'][0]['workers'][0]
+        data=report()
+        worker=data['teams'][0]['workers'][0]
         worker['clients']=[{'name': 'Client '+str(i), 'waiting_payment':False,'overdue':False} for i in range(100)]
         worker['salary']['quota_basis']={'carry_applied':1,'carry_deferred':2}
         text='\n'.join(shifts.lines(data,data['teams'][0],'16'))

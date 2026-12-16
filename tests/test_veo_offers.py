@@ -82,7 +82,8 @@ class OfferSourceTests(unittest.TestCase):
         self.assertEqual(h.features(1, END), earlier.features(1, END))
 
     def test_failed_sources_and_timezone_free_timestamps_are_rejected(self):
-        with self.assertRaises(ValueError):model.OfferHistory([{"ok":False}], [-100])
+        with self.assertRaises(ValueError):
+            model.OfferHistory([{"ok":False}], [-100])
         with self.assertRaisesRegex(ValueError, "timezone"):
             model.OfferHistory([source(rows=[offer(timestamp="2026-10-22T08:00:00")])], [-100])
 
@@ -96,7 +97,8 @@ class OfferModelTests(unittest.TestCase):
         return replay
 
     def test_fit_covers_all_offer_features_and_preserves_regularization(self):
-        xs = [0.0] * len(model.FEATURE_NAMES); xs[-2] = 1
+        xs = [0.0] * len(model.FEATURE_NAMES)
+        xs[-2] = 1
         coeff = model._fit([(xs,3,1,1)]*20)
         self.assertEqual(len(coeff), 14)
         self.assertAlmostEqual(coeff[-2], 1)
@@ -167,7 +169,10 @@ class OfferModelTests(unittest.TestCase):
             self.assertEqual(result["person_choices"]["1"]["selected_model"],model.control.POLICY)
 
     def test_source_and_member_mutations_do_not_modify_an_existing_context(self):
-        p=person();s=source(rows=[offer()]);engine=model.with_sources([s],[-100]);replay=engine.for_replay([p,p])
+        p=person()
+        s=source(rows=[offer()])
+        engine=model.with_sources([s],[-100])
+        replay=engine.for_replay([p,p])
         before=copy.deepcopy(replay.observations)
         s["activity"]["client_performance_evidence"].append(offer(assignment=2))
         p["daily"][-1]["done_deals"]=999
@@ -176,7 +181,8 @@ class OfferModelTests(unittest.TestCase):
         self.assertEqual(len(replay.people),1)
 
     def test_compact_apply_new_member_and_melo_keep_safe_fallbacks(self):
-        p=person(length=3);engine=model.with_sources([source()],[-100])
+        p=person(length=3)
+        engine=model.with_sources([source()],[-100])
         default=engine.baseline_for_date([p],END,END+dt.timedelta(days=2))
         once=engine.apply(p,default)
         self.assertEqual(once["planning"],engine.apply({"user_id":1,"planning":once["planning"]},default)["planning"])
@@ -191,14 +197,19 @@ class OfferModelTests(unittest.TestCase):
 class OfferCLITests(unittest.TestCase):
     def test_offer_sources_are_explicit_hashed_scoped_and_do_not_replace_default(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);history=root/'history.json';offers=root/'offers.json';output=root/'forecast.json'
-            p=person(length=3);p['teams']=['Veo']
+            root=Path(folder)
+            history=root/'history.json'
+            offers=root/'offers.json'
+            output=root/'forecast.json'
+            p=person(length=3)
+            p['teams']=['Veo']
             history.write_text(json.dumps({'groups':[{'team':'Veo','chat_id':-100,'members':[p]}],
                 'combined':{'end_date':str(END),'members':[p]}}),encoding='utf8')
             offers.write_text(json.dumps(source()),encoding='utf8')
             args=['veo_forecast_cli.py','--history',str(history),'--model','offers','--offers',str(offers),
                 '--work-date','2026-10-24','--output',str(output)]
-            with patch('sys.argv',args),patch('builtins.print'):cli.main()
+            with patch('sys.argv',args),patch('builtins.print'):
+                cli.main()
             saved=cli.read(output)
             self.assertEqual(saved['forecast']['policy'],model.POLICY)
             self.assertEqual(saved['offer_input_sources_sha256'][str(offers)],hashlib.sha256(offers.read_bytes()).hexdigest())
@@ -209,12 +220,16 @@ class OfferCLITests(unittest.TestCase):
 
     def test_unprovided_or_unused_offer_sources_fail_before_creating_forecast(self):
         with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);history=root/'history.json';output=root/'forecast.json'
+            root=Path(folder)
+            history=root/'history.json'
+            output=root/'forecast.json'
             history.write_text(json.dumps({'combined':{'end_date':str(END),'members':[]}}),encoding='utf8')
             base=['veo_forecast_cli.py','--history',str(history),'--work-date','2026-10-24','--output',str(output)]
             for extra in (['--model','offers'],['--offers','unused.json']):
-                with patch('sys.argv',base+extra),patch('sys.stderr'),self.assertRaises(SystemExit):cli.main()
+                with patch('sys.argv',base+extra),patch('sys.stderr'),self.assertRaises(SystemExit):
+                    cli.main()
             self.assertFalse(output.exists())
 
 
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+    unittest.main()

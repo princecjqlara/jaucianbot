@@ -13,7 +13,7 @@ from cloud_store import (
     sync_song_owner,
     song_assignment_owner,
 )
-from daily_automation import MANILA, TRABAWHO, TRABAWHO_CHAT_ID, SUNO_GROUPS
+from daily_automation import MANILA, TRABAWHO_CHAT_ID, SUNO_GROUPS
 from suno_store import suno_assignment_matches_project
 
 

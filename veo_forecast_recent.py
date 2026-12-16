@@ -39,7 +39,6 @@ def planning(member: dict, end: dt.date) -> dict:
               if start <= d["date"] <= end.isoformat()
               and d["attendance"] == "Active"]
     enough = len(active) >= MIN_ACTIVE_DAYS
-    mean = sum(active) / len(active) if active else None
     # A small prior stabilizes sparse/zero histories without discarding observed
     # sales or declaring a zero chance of future output after three zero days.
     raw = (sum(active) + PRIOR_ACTIVE_DAYS * TRIAL_DEFAULT) / (len(active) + PRIOR_ACTIVE_DAYS) if active else TRIAL_DEFAULT

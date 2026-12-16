@@ -1,7 +1,6 @@
 import copy
 import datetime as dt
 import html
-import json
 import re
 import unittest
 from unittest.mock import patch
@@ -10,7 +9,7 @@ import app
 import cloud_store
 import member_capacity as capacity
 import member_capacity_reports as reports
-from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, GROUPS, MANILA, TRABAWHO_CHAT_ID
+from daily_automation import DAILY_REPORTS_CHAT_ID as TARGET, GROUPS, TRABAWHO_CHAT_ID
 from test_member_capacity import CHAT, START, END, sale, sales_by_day, votes
 from test_wsgi import call_app
 

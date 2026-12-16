@@ -13,7 +13,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from cloud_http import authorized
+from cloud_http import authorized, delivery_paused
 from cloud_store import allowed_chat_ids, request
 from automation_controls import enabled_chat_ids
 from daily_automation import GROUPS
@@ -157,6 +157,8 @@ def route(environ, start_response, respond):
         if not os.environ.get("VEO_WORKSPACE_TENANT_ID") or tenant != os.environ["VEO_WORKSPACE_TENANT_ID"]:
             return respond(start_response, 403, {"ok": False, "error": "Tenant is not connected"})
         resource = params.get("resource", ["directory"])[0]
+        if resource != "directory" and delivery_paused():
+            return respond(start_response, 503, {"ok": False, "paused": True})
         if resource == "identity":
             result = verify_identity(int(params.get("chat_id", [""])[0]), int(params.get("user_id", [""])[0]))
         elif resource == "workforce":

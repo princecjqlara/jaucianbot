@@ -279,7 +279,8 @@ class PageAccessTests(unittest.TestCase):
                     "contact_id": str(i), "editor_id": None} for i in range(50)]
         text, markup = workflow.render_directory({"clients": entries, "counts": {"Available": 50}, "daily_only": True,
                 "work_date": "2026-10-22", "chat_id": CHAT, "team": "Veo"}, 1, own_view=True)
-        import html, re
+        import html
+        import re
         for i in range(50):
             self.assertIn(f"Client{i:03d}", text)
         for part in workflow.directory_parts(text):

@@ -35,7 +35,8 @@ class LiveForecastTests(unittest.TestCase):
     def test_cache_signature_changes_for_cohort_history_workdate_and_team(self):
         p=person(7475223633)
         key=live_forecast.cache_key([p],DAY,TARGET,{VEO})
-        changed=copy.deepcopy(p);changed['daily'][-1]['done_deals']=9
+        changed=copy.deepcopy(p)
+        changed['daily'][-1]['done_deals']=9
         self.assertNotEqual(key,live_forecast.cache_key([changed],DAY,TARGET,{VEO}))
         self.assertNotEqual(key,live_forecast.cache_key([p,person(1)],DAY,TARGET,{VEO}))
         self.assertNotEqual(key,live_forecast.cache_key([p],DAY,TARGET+dt.timedelta(days=1),{VEO}))
@@ -69,12 +70,15 @@ class LiveForecastTests(unittest.TestCase):
 
     def test_incomplete_history_is_rejected_before_database_queries(self):
         with patch.object(live_forecast,'request') as read:
-            with self.assertRaises(ValueError):live_forecast.baseline([],NOW.date(),TARGET,{VEO},NOW)
-            with self.assertRaises(ValueError):live_forecast.baseline([],DAY,DAY,{VEO},NOW)
+            with self.assertRaises(ValueError):
+                live_forecast.baseline([],NOW.date(),TARGET,{VEO},NOW)
+            with self.assertRaises(ValueError):
+                live_forecast.baseline([],DAY,DAY,{VEO},NOW)
         read.assert_not_called()
 
     def test_enrichment_uses_guarded_person_plan_for_melo_and_preserves_other_business(self):
-        p=person(7475223633);plan={'policy':veo_forecast_offers.POLICY,'planning_average_per_day':.7}
+        p=person(7475223633)
+        plan={'policy':veo_forecast_offers.POLICY,'planning_average_per_day':.7}
         default={'policy':veo_forecast_offers.POLICY,'business':'veo','live_forecast':True,'person_plans':{'7475223633':plan}}
         capacities={'members':{str(VEO):[p],'suno':[]},'businesses':{'veo':[p],'suno':['kept']},'defaults':{}}
         with patch.object(live_forecast,'baseline',return_value=default), \
@@ -85,7 +89,8 @@ class LiveForecastTests(unittest.TestCase):
         self.assertEqual(capacity_defaults.apply(p,default)['planning']['planning_average_per_day'],.7)
 
     def test_membership_refresh_keeps_prepared_model_without_restoring_unverified_workers(self):
-        melo=person(7475223633);other=person(2)
+        melo=person(7475223633)
+        other=person(2)
         plan={'policy':veo_forecast_offers.POLICY,'planning_average_per_day':.7}
         default={'policy':veo_forecast_offers.POLICY,'live_forecast':True,
             'person_plans':{'7475223633':plan,'2':plan}}
@@ -147,7 +152,8 @@ class StaffingCorrectionTests(unittest.TestCase):
             self.assertFalse(report_topics.delivery_allowed(action))
 
     def test_jaucian_bot_is_removed_from_worker_capacity_and_roster(self):
-        bot=8806565601;human=7475223633
+        bot=8806565601
+        human=7475223633
         records={uid:{'user_id':uid,'current':True,'status':'member','is_bot':uid==bot,
             'expires_at':(NOW+dt.timedelta(minutes=5)).isoformat()} for uid in (bot,human)}
         capacities={'date':str(DAY),'members':{str(VEO):[person(bot),person(human)]}}
@@ -190,7 +196,9 @@ class StaffingCorrectionTests(unittest.TestCase):
 
 class RequestedSurveyTests(unittest.TestCase):
     def setUp(self):
-        self.now=NOW;self.target=TARGET;self.chat=MAKATA_CHAT_ID
+        self.now=NOW
+        self.target=TARGET
+        self.chat=MAKATA_CHAT_ID
         self.config={'announcements':4,'contact_thread':13,'active':132,'name':'Suno Makata'}
 
     def test_request_uses_normal_outbox_and_preserves_existing_poll(self):
@@ -212,7 +220,8 @@ class RequestedSurveyTests(unittest.TestCase):
         with patch.dict(team_surveys.AVAILABILITY_GROUPS,{self.chat:self.config}), \
              patch.object(team_surveys,'enqueue_scheduled_action') as queue:
             for chats,date in (([],TARGET),([-999],TARGET),([self.chat],DAY)):
-                with self.assertRaises(ValueError):team_surveys.request_refresh(chats,date,NOW,{self.chat},'a'*32)
+                with self.assertRaises(ValueError):
+                    team_surveys.request_refresh(chats,date,NOW,{self.chat},'a'*32)
         queue.assert_not_called()
 
     def test_reminder_links_to_registered_polls_and_distinguishes_ready(self):
@@ -223,8 +232,10 @@ class RequestedSurveyTests(unittest.TestCase):
              patch.object(page_access,'poll_record',return_value={'message_id':101}):
             self.assertTrue(team_surveys.prepare_delivery(action,NOW))
         text=action['payload']['text']
-        self.assertIn('/100',text);self.assertIn('/101',text)
-        self.assertIn('2026-10-25',text);self.assertIn('Ready',text)
+        self.assertIn('/100',text)
+        self.assertIn('/101',text)
+        self.assertIn('2026-10-25',text)
+        self.assertIn('Ready',text)
         self.assertEqual(action['payload']['parse_mode'],'HTML')
 
     def test_unregistered_polls_wait_and_old_requests_retire(self):
@@ -249,4 +260,5 @@ class RequestedSurveyTests(unittest.TestCase):
             self.assertEqual(call_app('/api/reports/surveys',method='GET')[0],405)
 
 
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+    unittest.main()

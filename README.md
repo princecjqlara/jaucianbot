@@ -1,5 +1,25 @@
 # Telegram group insights
 
+## Paused VEO release
+
+The first production deployment of `veo-jaucian` uses the Python entry point in `app.py`, with delivery paused and zero Vercel cron jobs. The default `vercel.json` enables builds from Git and keeps the schedule empty. The 25 historical jobs are preserved in `vercel.scheduled.json` for separate review. Keep `VEO_DELIVERY_PAUSED=true` in production until delivery is approved. To prepare an isolated CLI release, run the following in PowerShell.
+
+```powershell
+$stage = Join-Path $env:TEMP ("veo-jaucian-" + [guid]::NewGuid())
+py prepare_paused_release.py $stage
+if ($LASTEXITCODE -ne 0) { throw 'Could not stage release' }
+Push-Location -LiteralPath $stage
+try {
+    py validate_project.py
+    if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
+    vercel.cmd deploy --scope veo-workspace --prod --skip-domain --env VEO_DELIVERY_PAUSED=true
+} finally {
+    Pop-Location
+}
+```
+
+Check the linked project, build test results, Python function and empty schedule before promoting the reviewed deployment. After promotion, the public health endpoint should return HTTP 503 with `paused=true`. The directory should reject an unauthenticated GET with 401. Leave the Telegram webhook and existing scheduler untouched during this check. Verify both authenticated directory connections and scheduler ownership before enabling delivery.
+
 **Current VEO mode:** see [VEO workspace integration](VEO_WORKSPACE_INTEGRATION.md). With `VEO_WORKSPACE_ENABLED=true`, the verified VEO ledger and workspace dispatcher replace the older financial/poll/assignment workflows described below. The existing bot also exposes an authenticated VEO group/identity directory; it does not share its database administrator key.
 
 `VEO_WARNINGS_ENABLED=true` enables a daily VEO warning report after **00:10 PHT**
@@ -401,6 +421,20 @@ This bot archives new messages from Telegram groups you approve. Telegram Deskto
 
 ## Deploy on Vercel
 
+The VEO team now has a separate `veo-jaucian` project at
+`https://veo-jaucian.vercel.app`. The prior deployment and previous scheduler
+targets are separate. The local project link now selects the VEO team.
+The previous link remains in the ignored `.vercel/previous-jaucian-project.json`.
+Treat old cached environment files and remote settings as belonging to the old project.
+
+With `VEO_DELIVERY_PAUSED=true`, only the authenticated workspace directory
+can return data. Health, webhook, dispatcher, handoff and scheduler changes
+return HTTP 503. A release must explicitly clear this flag to accept traffic.
+Verify the tenant, the six VEO destinations and the two service origins first.
+Avoid duplicate delivery by confirming which project owns the existing schedule
+and webhook before any cutover. The code change to the scheduler URL does
+not update an installed database job.
+
 The archive can also use its existing PostgreSQL connection by setting
 `ARCHIVE_TRANSPORT=postgres` and the server-only `SUPABASE_DB_URL`. Use the
 IPv4-compatible Supabase session pooler on port 5432 for Vercel; prepared
@@ -463,7 +497,7 @@ Vercel receives Telegram updates at `/api/webhook` and saves them to Supabase th
 4. After the Production deployment and database are ready, stop the Windows poller: `Stop-ScheduledTask -TaskName TelegramGroupInsights` and `Disable-ScheduledTask -TaskName TelegramGroupInsights`. Then run `./telegram_windows.ps1 set-webhook https://YOUR-PRODUCTION-DOMAIN/api/webhook`. It reads the same webhook secret from `.env.local`. Inspect delivery with `./telegram_windows.ps1 webhook-info`.
 5. Run `./setup_remote_windows.ps1 https://YOUR-PRODUCTION-DOMAIN`. The assistant can then query the cloud archive with `./remote_windows.ps1 status` and `./remote_windows.ps1 messages --days 7`.
 6. In the cron-job.org Console, create a GET job for `https://YOUR-PRODUCTION-DOMAIN/api/health` every 15 minutes. The endpoint checks Vercel and Supabase and returns only `{"ok": true}`. Dashboard setup does not need an API key or request headers. The optional `configure_cronjob.py` script uses a cron-job.org API key only when creating the job through its REST API.
-7. Run `./remote_windows.ps1 configure-scheduler` to install or repair the archive database's named one-minute dispatcher using Supabase `pg_cron` and `pg_net`. It uses the server's existing `SUPABASE_DB_URL`; database credentials stay inside the service. The authenticated maintenance endpoint installs the extensions if needed, creates a cancelled checkpoint that cannot enter Telegram delivery, and configures one job for `https://jaucianassitant.vercel.app/api/cron/dispatch`. The first request runs on a scheduled tick. Repeating the command updates the same job. Read `./remote_windows.ps1 scheduler-status` for the job's schedule, active state, and recent dispatcher HTTP result. The Vercel fallback also runs once during every hour, including overnight, plus the existing closeout. Hobby timing can drift within the scheduled hour; see [Vercel's scheduling limits](https://vercel.com/docs/cron-jobs/usage-and-pricing). If database scheduling is unavailable, configure an external one-minute GET job instead with `py configure_cronjob.py https://YOUR-PRODUCTION-DOMAIN --dispatch` and a cron-job.org API key. A timeout is processed on the next successful dispatcher run.
+7. Run `./remote_windows.ps1 configure-scheduler` to install or repair the archive database's named one-minute dispatcher using Supabase `pg_cron` and `pg_net`. It uses the server's existing `SUPABASE_DB_URL`; database credentials stay inside the service. The authenticated maintenance endpoint installs the extensions if needed, creates a cancelled checkpoint that cannot enter Telegram delivery, and configures one job for `https://veo-jaucian.vercel.app/api/cron/dispatch`. The first request runs on a scheduled tick. Repeating the command updates the same job. Read `./remote_windows.ps1 scheduler-status` for the job's schedule, active state, and recent dispatcher HTTP result. The Vercel fallback also runs once during every hour, including overnight, plus the existing closeout. Hobby timing can drift within the scheduled hour; see [Vercel's scheduling limits](https://vercel.com/docs/cron-jobs/usage-and-pricing). If database scheduling is unavailable, configure an external one-minute GET job instead with `py configure_cronjob.py https://YOUR-PRODUCTION-DOMAIN --dispatch` and a cron-job.org API key. A timeout is processed on the next successful dispatcher run.
 
 Telegram retries webhook requests that fail; the database uses the group ID and message ID to avoid duplicates. Keep the webhook secret, API key, bot token, and service role key private. If switching back to local polling, remove the webhook with `./telegram_windows.ps1 delete-webhook`, then re-enable and start the Windows task.
 

@@ -6,7 +6,7 @@ import datetime as dt
 from decimal import Decimal
 
 from cloud_store import receipt_messages
-from daily_automation import MANILA, TRABAWHO, TRABAWHO_CHAT_ID, SUNO_GROUPS
+from daily_automation import MANILA, TRABAWHO_CHAT_ID, SUNO_GROUPS
 from receipt_parser import collect_receipts, receipt_topic_rows
 
 

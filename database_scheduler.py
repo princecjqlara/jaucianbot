@@ -9,12 +9,13 @@ import os
 import psycopg
 from psycopg import sql
 from automation_controls import enabled_chat_ids
+from cloud_http import delivery_paused
 
 
 JOB_NAME = "telegram-insights-dispatch"
 WATCHDOG_NAME = "telegram-insights-dispatch-watchdog"
 CHECKPOINT = "database-dispatch-checkpoint"
-DISPATCH_URL = "https://jaucianassitant.vercel.app/api/cron/dispatch"
+DISPATCH_URL = "https://veo-jaucian.vercel.app/api/cron/dispatch"
 
 
 class SchedulerError(RuntimeError):
@@ -189,6 +190,10 @@ def _watchdog_command(conn, chat_id: int, command: str) -> str:
 
 def configure_scheduler(allowed: set[int], *, verify_recovery: bool = False) -> dict:
     """Idempotently install a named cron job; its first HTTP call occurs on a scheduled tick."""
+    if delivery_paused():
+        raise SchedulerError("delivery_paused")
+    if os.environ.get("VEO_JAUCIAN_ORIGIN", "https://veo-jaucian.vercel.app") + "/api/cron/dispatch" != DISPATCH_URL:
+        raise SchedulerError("unexpected_dispatch_host")
     if not allowed:
         raise SchedulerError("no_approved_groups")
     stage = "connect"

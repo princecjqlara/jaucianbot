@@ -32,7 +32,8 @@ class ReceiptDeletionTests(unittest.TestCase):
 
     def test_retries_skip_completed_messages_and_missing_messages_are_idempotent(self):
         from telegram_sender import TelegramError
-        action = self.action();action['payload']['veo_deleted_message_ids'] = [10, 11, 12]
+        action = self.action()
+        action['payload']['veo_deleted_message_ids'] = [10, 11, 12]
         with patch.object(workspace, 'authoritative', side_effect=workspace.ReceiptDeleted()), patch.object(deletion, 'request', return_value=[self.source()]), patch('telegram_sender.telegram_call', side_effect=TelegramError('Bad Request: message to delete not found')) as telegram, patch('cloud_store._update_claim', return_value=True):
             self.assertTrue(deletion.deliver(action))
         telegram.assert_called_once_with('deleteMessage', {'chat_id': -123, 'message_id': 13})

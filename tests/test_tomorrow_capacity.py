@@ -3,7 +3,6 @@ import datetime as dt
 import unittest
 from unittest.mock import patch
 
-import app
 import member_capacity as capacity
 import member_capacity_reports as reports
 import tomorrow_capacity as tomorrow

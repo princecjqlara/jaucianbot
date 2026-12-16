@@ -8,6 +8,12 @@ import json
 import os
 
 
+def delivery_paused() -> bool:
+    # A Vercel build with missing production settings must never start delivery.
+    default = "true" if os.environ.get("VERCEL") == "1" else "false"
+    return os.environ.get("VEO_DELIVERY_PAUSED", default).strip().lower() != "false"
+
+
 def authorized(header: str | None, env_name: str) -> bool:
     secret = os.environ.get(env_name)
     return bool(secret and header and hmac.compare_digest(header.encode("utf-8"), f"Bearer {secret}".encode("utf-8")))
