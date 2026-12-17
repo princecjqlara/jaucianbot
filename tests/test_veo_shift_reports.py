@@ -1,5 +1,6 @@
 import datetime as dt
 import unittest
+import urllib.parse
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 import veo_shift_reports as shifts
@@ -19,6 +20,69 @@ def report():
 
 
 class ShiftTests(unittest.TestCase):
+    def test_completed_queue_skips_rebuilds_until_refresh_or_scope_change(self):
+        other = next(chat for chat in GROUPS if chat != CHAT)
+        records = {}
+        def archive(path, payload=None, **kwargs):
+            if payload:
+                self.assertEqual((payload["status"], payload["payload"]), ("cancelled", {}))
+                records[payload["dedupe_key"]] = dt.datetime.fromisoformat(payload["scheduled_for"])
+                return
+            if path.startswith("daily_polls?"):
+                return [{"poll_id": "registered"}]
+            params = urllib.parse.parse_qs(path.split("?")[1])
+            key = params["dedupe_key"][0].removeprefix("eq.")
+            cutoff = dt.datetime.fromisoformat(params["scheduled_for"][0].removeprefix("gt."))
+            return [{"id": 1}] if key in records and records[key] > cutoff else []
+
+        with patch.dict(shifts.os.environ, {"VEO_WORKSPACE_TENANT_ID": TENANT, "VEO_WORKSPACE_LAUNCH_AT": "2026-11-01T00:00:00Z"}), \
+                patch.object(workspace, "reporting", return_value=report()) as source, \
+                patch.object(shifts, "activation", return_value=NOW), \
+                patch.object(shifts, "manifest", return_value={"parts": ["text"], "signature": "allowed"}), \
+                patch.object(shifts, "request", side_effect=archive), \
+                patch.object(shifts, "enqueue_scheduled_action", return_value=True):
+            for minute in range(10):
+                shifts.queue(NOW + dt.timedelta(minutes=minute), {CHAT})
+            self.assertEqual(source.call_count, 2)
+            self.assertEqual(len(records), 1)
+            shifts.queue(NOW + dt.timedelta(minutes=9), {CHAT, other})
+            self.assertEqual(source.call_count, 3)
+            shifts.queue(NOW + dt.timedelta(days=1), {CHAT})
+            self.assertEqual(len(records), 3)
+
+    def test_partial_queue_retries_until_all_parts_and_poll_exist(self):
+        data = report()
+        data["teams"][0]["workers"][0]["telegram_user_id"] = 42
+        data["telegram_sync"] = {"last_sync_at": (NOW - dt.timedelta(minutes=3)).isoformat()}
+        saved = []
+        keys = []
+        def archive(path, payload=None, **kwargs):
+            if payload:
+                saved.append(payload)
+            if "select=dedupe_key" in path:
+                return [{"dedupe_key": key} for key in keys]
+            return []
+        def insert(**kwargs):
+            if not keys:
+                keys.append(kwargs["dedupe_key"])
+                return True
+            return False
+        with patch.dict(shifts.os.environ, {"VEO_WORKSPACE_TENANT_ID": TENANT, "VEO_WORKSPACE_LAUNCH_AT": "2026-11-01T00:00:00Z"}), \
+                patch.object(workspace, "reporting", return_value=data), \
+                patch.object(shifts, "activation", return_value=NOW), \
+                patch.object(shifts, "manifest", return_value={"parts": ["first", "second"], "signature": "allowed"}), \
+                patch.object(shifts, "request", side_effect=archive), \
+                patch.object(shifts, "enqueue_scheduled_action", side_effect=insert) as enqueue:
+            self.assertEqual(shifts.queue(NOW, {CHAT}), 1)
+            self.assertEqual(saved, [])
+            keys.append(enqueue.call_args_list[1].kwargs["dedupe_key"])
+            shifts.queue(NOW, {CHAT})
+            self.assertEqual(saved, [])
+            keys.append(enqueue.call_args.kwargs["dedupe_key"])
+            shifts.queue(NOW, {CHAT})
+            self.assertEqual(len(saved), 1)
+            self.assertEqual(saved[0]["scheduled_for"], data["telegram_sync"]["last_sync_at"])
+
     def test_report_parts_share_the_dispatch_budget_across_destinations(self):
         data = report()
         other = next(chat for chat in GROUPS if chat != CHAT)

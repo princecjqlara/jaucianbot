@@ -16,6 +16,7 @@ MANILA = ZoneInfo("Asia/Manila")
 # Each part requires a fresh workspace access check and a Telegram acknowledgment.
 # All destinations share the same serial dispatcher and its 55-second HTTP timeout.
 REPORT_PARTS_PER_MINUTE = 6
+REPORT_REFRESH = dt.timedelta(minutes=5)
 
 
 class ReportScopeChanged(ValueError):
@@ -229,6 +230,18 @@ def queue_availability(now: dt.datetime, allowed: set[int]) -> int:
     return queued
 
 
+def _outbox_contains(keys: list[str]) -> bool:
+    """An ignored insert can mean either a duplicate or a disabled destination."""
+    for start in range(0, len(keys), 20):
+        batch = keys[start:start + 20]
+        rows = request("scheduled_actions?" + urllib.parse.urlencode({
+            "select": "dedupe_key", "dedupe_key": "in.(" + ",".join(batch) + ")",
+        })) or []
+        if not set(batch).issubset(row["dedupe_key"] for row in rows):
+            return False
+    return True
+
+
 def queue(now: dt.datetime, allowed: set[int]) -> int:
     from veo_workspace import reporting
     current = period(now)
@@ -238,6 +251,19 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
     launch = os.environ.get("VEO_WORKSPACE_LAUNCH_AT", "")
     if not launch or day < dt.datetime.fromisoformat(launch.replace("Z", "+00:00")).astimezone(MANILA).date():
         return 0
+    chats = allowed.intersection(GROUPS)
+    if not chats:
+        return 0
+    tenant = os.environ.get("VEO_WORKSPACE_TENANT_ID")
+    scope = ":".join(map(str, sorted(chats)))
+    checkpoint = f"workspace-report-checked:{tenant}:{day}:{slot}:{scope}"
+    # Only skip discovery. The dispatcher still processes pending parts every
+    # minute and send() always verifies current permissions independently.
+    if tenant and request("scheduled_actions?" + urllib.parse.urlencode({
+        "select": "id", "dedupe_key": "eq." + checkpoint, "status": "eq.cancelled",
+        "scheduled_for": "gt." + (now - REPORT_REFRESH).isoformat(), "limit": 1,
+    })):
+        return 0
     data = reporting(str(day))
     if data.get("report_version") != 2:
         return 0  # Compatible rollout: wait for the new authoritative endpoint.
@@ -245,16 +271,19 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
     if not teams:
         return 0
     last_sync = (data.get("telegram_sync") or {}).get("last_sync_at")
-    if any(w.get("telegram_user_id") for t in teams for w in t.get("workers", [])) and (not last_sync or now - dt.datetime.fromisoformat(last_sync.replace("Z", "+00:00")) > dt.timedelta(minutes=5)):
+    needs_sync = any(w.get("telegram_user_id") for t in teams for w in t.get("workers", []))
+    if needs_sync and (not last_sync or now - dt.datetime.fromisoformat(last_sync.replace("Z", "+00:00")) >= REPORT_REFRESH):
         from veo_workforce import snapshot, push_snapshot
         observation = snapshot(data["tenant_id"], offset=int((data.get("telegram_sync") or {}).get("cursor") or 0), limit=8)
         push_snapshot(observation)
         data = reporting(str(day))
         teams = [t for t in data["teams"] if t.get("chat_id") in allowed.intersection(GROUPS)]
-        if not teams:
+        if not teams or data.get("report_version") != 2:
             return 0
+        last_sync = (data.get("telegram_sync") or {}).get("last_sync_at")
     active_at = activation(data["tenant_id"], teams[0]["chat_id"], now)
     queued = 0
+    unconfirmed = []
     position = 0
     if scheduled >= active_at:
         for team in teams:
@@ -270,10 +299,14 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
                 # Queueing follows delivery. Keep the second batch out of the
                 # next minute's claim even when that tick starts a little late.
                 due = now if not batch else now.replace(second=59, microsecond=0) + dt.timedelta(minutes=batch)
-                queued += int(enqueue_scheduled_action(chat_id=team["chat_id"], action_type="message", scheduled_for=due,
-                    dedupe_key=f"veo-shift:{data['tenant_id']}:{team.get('delivery_key') or team['id']}:{day}:{slot}:{index}", payload={"veo_report_date": str(day), "veo_team_id": team["id"],
+                key = f"veo-shift:{data['tenant_id']}:{team.get('delivery_key') or team['id']}:{day}:{slot}:{index}"
+                inserted = enqueue_scheduled_action(chat_id=team["chat_id"], action_type="message", scheduled_for=due,
+                    dedupe_key=key, payload={"veo_report_date": str(day), "veo_team_id": team["id"],
                         "veo_report_slot": slot, "veo_report_part": index, "veo_report_parts": len(texts), "veo_report_text": text,
-                        "veo_report_signature": snapshot["signature"], "text": "Verified VEO performance snapshot"}))
+                        "veo_report_signature": snapshot["signature"], "text": "Verified VEO performance snapshot"})
+                queued += int(inserted)
+                if not inserted:
+                    unconfirmed.append(key)
     # The normal scheduler creates a single non-anonymous poll per mapped group.
     local = now.astimezone(MANILA)
     if local.hour >= 16:
@@ -281,8 +314,24 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
         for chat in sorted({t["chat_id"] for t in teams if t.get("workers")}):
             found = request("daily_polls?" + urllib.parse.urlencode({"select": "poll_id", "chat_id": f"eq.{chat}", "work_date": "eq." + tomorrow, "limit": 1})) or []
             if not found:
-                queued += int(enqueue_scheduled_action(chat_id=chat, action_type="poll", scheduled_for=now,
-                    dedupe_key=f"veo-active:{data['tenant_id']}:{chat}:{tomorrow}", payload={"veo_availability_date": tomorrow, "veo_tenant_id": data["tenant_id"], "text": "VEO tomorrow availability"}))
+                key = f"veo-active:{data['tenant_id']}:{chat}:{tomorrow}"
+                inserted = enqueue_scheduled_action(chat_id=chat, action_type="poll", scheduled_for=now,
+                    dedupe_key=key, payload={"veo_availability_date": tomorrow, "veo_tenant_id": data["tenant_id"], "text": "VEO tomorrow availability"})
+                queued += int(inserted)
+                if not inserted:
+                    unconfirmed.append(key)
+    # A failed or partial pass must be recoverable on the very next tick.
+    # Never extend the workforce freshness window or store report content here.
+    checked = now
+    if needs_sync:
+        if not last_sync:
+            return queued
+        checked = min(now, dt.datetime.fromisoformat(last_sync.replace("Z", "+00:00")))
+    if tenant and tenant == data["tenant_id"] and checked > now - REPORT_REFRESH and _outbox_contains(unconfirmed):
+        request("scheduled_actions?on_conflict=dedupe_key&select=id", {
+            "chat_id": min(chats), "action_type": "message", "status": "cancelled",
+            "dedupe_key": checkpoint, "scheduled_for": checked.isoformat(), "payload": {},
+        }, prefer="resolution=merge-duplicates,return=minimal")
     return queued
 
 
