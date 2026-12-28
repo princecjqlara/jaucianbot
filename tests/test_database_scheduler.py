@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -35,12 +36,38 @@ class SchedulerRouteTests(unittest.TestCase):
             read.assert_called_once_with(tenant)
 
     def test_future_scheduler_uses_the_verified_workspace_account(self):
-        self.assertEqual(scheduler.DISPATCH_URL, "https://veo-jaucian.vercel.app/api/cron/dispatch")
+        self.assertEqual(scheduler.DISPATCH_URL, "https://veo-jaucian2.vercel.app/api/cron/dispatch")
         with patch.dict("os.environ", {"VEO_JAUCIAN_ORIGIN": "https://other.test"}), \
                 patch("database_scheduler._connect") as connect:
             with self.assertRaisesRegex(scheduler.SchedulerError, "unexpected_dispatch_host"):
                 scheduler.configure_scheduler({-100123})
             connect.assert_not_called()
+
+    def test_dispatch_requires_its_own_bearer_before_work(self):
+        secret = "test-only" * 5
+        with patch.dict(os.environ, {"VEO_DISPATCH_SECRET": secret}), patch("app.dispatch_route", return_value=[]) as dispatch:
+            for headers in ({}, {"Authorization": "Bearer wrong"}):
+                self.assertEqual(call_app("/api/cron/dispatch", headers=headers)[0], 401)
+            dispatch.assert_not_called()
+            dispatch.side_effect = lambda _environ, start: (start("200 OK", []), [b"{}"])[1]
+            self.assertEqual(call_app("/api/cron/dispatch", headers={"Authorization": "Bearer " + secret})[0], 200)
+            dispatch.assert_called_once()
+            command = scheduler._dispatch_command(None)
+            self.assertIn("vault.decrypted_secrets", command)
+            self.assertIn("Authorization", command)
+            self.assertNotIn(secret, command)
+            self.assertNotIn(secret, scheduler._watchdog_command(None, -100123, command))
+
+    def test_dispatch_secret_rotates_in_vault_by_name(self):
+        conn = MagicMock()
+        secret = "test-only" * 5
+        with patch.dict(os.environ, {"VEO_DISPATCH_SECRET": secret}):
+            conn.execute.return_value.fetchone.return_value = None
+            scheduler._install_dispatch_secret(conn)
+            conn.execute.assert_called_with("select vault.create_secret(%s, %s)", (secret, scheduler.VAULT_KEY))
+            conn.execute.return_value.fetchone.return_value = ("test-id",)
+            scheduler._install_dispatch_secret(conn)
+            conn.execute.assert_called_with("select vault.update_secret(%s, %s)", ("test-id", secret))
 
     def setUp(self):
         env = patch.dict("os.environ", {"INSIGHTS_API_KEY": "correct", "ALLOWED_CHAT_IDS": "-100123"})
@@ -117,12 +144,17 @@ class SchedulerSnapshotTests(unittest.TestCase):
 
     def test_inactive_job_is_not_healthy(self):
         conn = self.connection([([("pg_cron", "1.6"), ("pg_net", "0.14")], True),
-                                ((7, "* * * * *", False), False), (None, False), (None, False), (None, False)])
+                                ((7, "* * * * *", False, True), False), (None, False), (None, False), (None, False)])
+        self.assertFalse(scheduler._snapshot(conn)["configured"])
+
+    def test_stale_dispatch_target_is_not_healthy(self):
+        conn = self.connection([([("pg_cron", "1.6"), ("pg_net", "0.14")], True),
+                                ((7, "* * * * *", True, False), False), (None, False), (None, False), (None, False)])
         self.assertFalse(scheduler._snapshot(conn)["configured"])
 
     def test_status_uses_only_its_request_ids_and_excludes_unrelated_response_fields(self):
         conn = self.connection([([("pg_cron", "1.6"), ("pg_net", "0.14")], True),
-                                ((7, "* * * * *", True), False), (None, False), (("succeeded", "start", "end"), False),
+                                ((7, "* * * * *", True, True), False), (None, False), (("succeeded", "start", "end"), False),
                                 (({"request_id": 11, "previous_request_id": 10, "requested_at": "now"},), False),
                                 ((11, 200, False, False, json.dumps({"ok": True, "sent": 2, "token": "private"}), "now"), False)])
         result = scheduler._snapshot(conn)

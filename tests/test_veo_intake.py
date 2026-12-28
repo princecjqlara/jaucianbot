@@ -12,10 +12,21 @@ CHAT = next(iter(GROUPS))
 TENANT = '00000000-0000-4000-8000-000000000001'
 REFERENCE = '00000000-0000-4000-8000-000000000002'
 ENV = {'VEO_WORKSPACE_ENABLED': 'true', 'VEO_TELEGRAM_INTAKE_ENABLED': 'true', 'VEO_WORKSPACE_TENANT_ID': TENANT,
-       'VEO_WORKSPACE_URL': 'https://veochatbot.vercel.app', 'VEO_JAUCIAN_SECRET': 'private-test-only'}
+       'VEO_WORKSPACE_URL': 'https://veoworkspace2.vercel.app', 'VEO_JAUCIAN_SECRET': 'private-test-only'}
 
 
 class IntakeTests(unittest.TestCase):
+    def test_dashboard_buttons_only_use_current_workspace(self):
+        def button(url):
+            return {"reply_markup": {"inline_keyboard": [[{"url": url}]]}}
+
+        base = ENV["VEO_WORKSPACE_URL"]
+        intake.validate_reply(button(base + "/dashboard/contacts"))
+        for url in (base + ".other.test/dashboard/contacts", base + "/api/test",
+                    "https://previous.invalid/dashboard/contacts"):
+            with self.assertRaises(ValueError):
+                intake.validate_reply(button(url))
+
     def setUp(self):
         self.now = dt.datetime.now(dt.timezone.utc)
         for mocked in (patch.dict(os.environ, ENV), patch('automation_controls.new_clients_enabled', return_value=True),
@@ -336,7 +347,7 @@ class IntakeTests(unittest.TestCase):
         with patch.object(intake, 'open_request', return_value=response) as opened:
             self.assertTrue(intake.call('pool', user=42, chat=CHAT)['ok'])
             req = opened.call_args.args[0]
-            self.assertEqual(req.full_url, 'https://veochatbot.vercel.app/api/workspace/handoff')
+            self.assertEqual(req.full_url, 'https://veoworkspace2.vercel.app/api/workspace/handoff')
             self.assertEqual(req.get_header('Authorization'), 'Bearer private-test-only')
         with patch.object(intake, 'open_request', return_value=io.BytesIO(json.dumps({**self.result(), 'tenant_id': str(uuid.uuid4())}).encode())):
             with self.assertRaises(RuntimeError):

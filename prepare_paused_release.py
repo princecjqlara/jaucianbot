@@ -12,8 +12,8 @@ def prepare(destination: Path) -> None:
     if destination.is_relative_to(root) or destination.exists():
         raise ValueError("Choose a new directory outside the manager checkout")
     link = json.loads((root / ".vercel/project.json").read_text(encoding="utf-8"))
-    if link.get("projectName") != "veo-jaucian" or not link.get("projectId") or not link.get("orgId"):
-        raise ValueError("Expected a linked veo-jaucian project")
+    if link.get("projectName") != "veo-jaucian2" or not link.get("projectId") or not link.get("orgId"):
+        raise ValueError("Expected a linked veo-jaucian2 project")
     scheduled = json.loads((root / "vercel.scheduled.json").read_text(encoding="utf-8"))
     paused = json.loads((root / "vercel.paused.json").read_text(encoding="utf-8"))
     if json.loads((root / "vercel.json").read_text(encoding="utf-8")) != paused:

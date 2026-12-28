@@ -141,10 +141,18 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
     pending = call("pending")
     offers = [o for o in pending.get("offers", []) if int(o["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(o["chat_id"]))]
     notices = [n for n in pending.get("notices", []) if int(n["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(n["chat_id"]))]
-    if not offers and not notices:
+    videos = []
+    if os.environ.get("VEO_VIDEO_NOTICES") == "true":
+        try:
+            videos = [item for item in call("video_pending").get("items", [])
+                      if int(item["chat_id"]) in allowed.intersection(GROUPS) and new_clients_enabled(int(item["chat_id"]))]
+        except (RuntimeError, ValueError, KeyError):
+            print("VEO video notifications unavailable, preserving ordinary client offers")
+    if not offers and not notices and not videos:
         return 0
     keys = [f"veo-intake-offer:{tenant}:{o['offer_id']}:{o['chat_id']}" for o in offers]
     keys += [f"veo-intake-notice:{tenant}:{n['notice_id']}:{n['chat_id']}" for n in notices]
+    keys += [f"veo-video:{tenant}:{item['notice_id']}:{item['chat_id']}" for item in videos]
     existing = request("scheduled_actions?" + urllib.parse.urlencode({"select": "dedupe_key", "dedupe_key": "in.(" + ",".join(keys) + ")", "limit": 100})) or []
     known, queued = {r["dedupe_key"] for r in existing}, 0
     for offer, key in zip(offers, keys):
@@ -165,6 +173,17 @@ def queue(now: dt.datetime, allowed: set[int]) -> int:
             payload={"veo_intake_notice_id": notice["notice_id"], "veo_tenant_id": tenant, "text": "New VEO inquiry; current group and Page scope checked at delivery"}))
         if queued >= 10:
             return queued
+    for item in videos:
+        key = f"veo-video:{tenant}:{item['notice_id']}:{item['chat_id']}"
+        if key in known:
+            continue
+        uuid.UUID(item["notice_id"])
+        queued += int(enqueue_scheduled_action(chat_id=int(item["chat_id"]), action_type="message", scheduled_for=now,
+            dedupe_key=key, payload={"veo_intake_notice_id": item["notice_id"], "veo_video_notice": True,
+                "veo_intake_user_id": int(item["telegram_user_id"]), "veo_tenant_id": tenant,
+                "text": "VEO production update, check live assignment at delivery"}))
+        if queued >= 10:
+            break
     return queued
 
 
@@ -266,7 +285,7 @@ def retire_expired_replies(now: dt.datetime, allowed: set[int]) -> int:
 def acknowledge_delivery(action: dict, message_id: int) -> None:
     payload = action["payload"]
     if payload.get("veo_intake_notice_id"):
-        result = call("ack_notice", chat=int(action["chat_id"]), data={"notice_id": payload["veo_intake_notice_id"], "message_id": message_id})
+        result = call("video_ack" if payload.get("veo_video_notice") else "ack_notice", chat=int(action["chat_id"]), data={"notice_id": payload["veo_intake_notice_id"], "message_id": message_id})
     elif payload.get("veo_intake_offer_id"):
         result = call("ack_offer", chat=int(action["chat_id"]), data={"offer_id": payload["veo_intake_offer_id"], "message_id": message_id, **({"sent_at": payload["_veo_sent_at"]} if payload.get("_veo_sent_at") else {})})
     else:
@@ -295,8 +314,13 @@ def validate_reply(current: dict, *, announcement: bool = False) -> None:
             callback = item.get("callback_data")
             if callback is not None and not re.fullmatch(r"vi:[a-f0-9-]{36}", callback) and not (announcement and callback in {"cw:ready", "cw:busy"}):
                 raise ValueError("Unbound assignment button")
-            if "url" in item and not item["url"].startswith("https://veochatbot.vercel.app/dashboard/"):
-                raise ValueError("Invalid Tokko link")
+            if "url" in item:
+                origin = os.environ.get("VEO_WORKSPACE_URL", "").rstrip("/")
+                parsed = urllib.parse.urlsplit(origin)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+                        or parsed.path or parsed.query or parsed.fragment or not isinstance(item["url"], str)
+                        or not item["url"].startswith(origin + "/dashboard/")):
+                    raise ValueError("Invalid VEO link")
 
 
 def send(action: dict) -> dict:
@@ -308,6 +332,23 @@ def send(action: dict) -> dict:
     payload, chat = action["payload"], int(action["chat_id"])
     if payload.get("veo_tenant_id") != os.environ.get("VEO_WORKSPACE_TENANT_ID") or chat not in teams() or not new_clients_enabled(chat):
         raise IntakeScopeChanged("Assignment destination changed")
+    if payload.get("veo_video_notice"):
+        if os.environ.get("VEO_VIDEO_NOTICES") != "true":
+            raise IntakeScopeChanged("Production notices disabled")
+        user = int(payload["veo_intake_user_id"])
+        try:
+            verify_identity(chat, user)
+        except ValueError as error:
+            raise IntakeScopeChanged("Staff membership changed") from error
+        current = call("video_render", user=user, chat=chat, data={"notice_id": payload["veo_intake_notice_id"]})
+        if current.get("chat_id") != chat or current.get("telegram_user_id") != user:
+            raise IntakeScopeChanged("Production assignment changed")
+        base = os.environ["VEO_WORKSPACE_URL"].rstrip("/")
+        if urllib.parse.urlsplit(base).scheme != "https":
+            raise IntakeScopeChanged("Check VEO URL")
+        return telegram_call("sendMessage", {"chat_id": chat, "text": current["text"],
+            "message_thread_id": current.get("thread_id") or GROUPS[chat].get("contact_thread") or GROUPS[chat].get("announcements"),
+            "reply_markup": {"inline_keyboard": [[{"text": "Open video orders", "url": base + "/dashboard/video"}]]}})
     if payload.get("veo_intake_notice_id"):
         current = call("render_notice", chat=chat, data={"notice_id": payload["veo_intake_notice_id"]})
         if int(current.get("chat_id") or 0) != chat:
@@ -329,14 +370,7 @@ def send(action: dict) -> dict:
     if int(current.get("chat_id") or 0) != chat or int(current.get("telegram_user_id") or 0) != user:
         raise IntakeScopeChanged("Assignment identity or destination changed")
     markup = current.get("reply_markup") or {}
-    if len(str(current.get("text") or "").encode("utf-16-le")) // 2 > 3500:
-        raise ValueError("Assignment reply is too long")
-    for row in markup.get("inline_keyboard", []):
-        for item in row:
-            if "callback_data" in item and not re.fullmatch(r"vi:[a-f0-9-]{36}", item["callback_data"]):
-                raise ValueError("Unbound assignment button")
-            if "url" in item and not item["url"].startswith("https://veochatbot.vercel.app/dashboard/"):
-                raise ValueError("Invalid Tokko link")
+    validate_reply(current)
     outgoing = {"chat_id": chat, "text": current["text"], "reply_markup": markup}
     thread = current.get("thread_id") or GROUPS[chat].get("contact_thread") or GROUPS[chat].get("announcements")
     if thread:

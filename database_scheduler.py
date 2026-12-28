@@ -15,7 +15,8 @@ from cloud_http import delivery_paused
 JOB_NAME = "telegram-insights-dispatch"
 WATCHDOG_NAME = "telegram-insights-dispatch-watchdog"
 CHECKPOINT = "database-dispatch-checkpoint"
-DISPATCH_URL = "https://veo-jaucian.vercel.app/api/cron/dispatch"
+DISPATCH_URL = "https://veo-jaucian2.vercel.app/api/cron/dispatch"
+VAULT_KEY = "veo_jaucian_dispatch"
 
 
 class SchedulerError(RuntimeError):
@@ -37,12 +38,14 @@ def _snapshot(conn, allowed: set[int] | None = None) -> dict:
     if not extensions.get("pg_cron"):
         return result
     row = conn.execute(
-        "select jobid, schedule, active from cron.job where jobname = %s", (JOB_NAME,),
+        "select jobid, schedule, active, strpos(command, %s)>0 and (strpos(command, %s)>0) = %s "
+        "from cron.job where jobname = %s",
+        (DISPATCH_URL, VAULT_KEY, bool(os.environ.get("VEO_DISPATCH_SECRET")), JOB_NAME),
     ).fetchone()
     if not row:
         return result
-    result["job"] = {"id": row[0], "schedule": row[1], "active": row[2]}
-    result["configured"] = bool(row[2] and row[1] == "* * * * *" and extensions.get("pg_net"))
+    result["job"] = {"id": row[0], "schedule": row[1], "active": row[2], "target_matches": row[3]}
+    result["configured"] = bool(row[2] and row[3] and row[1] == "* * * * *" and extensions.get("pg_net"))
     watchdog = conn.execute(
         "select jobid, schedule, active from cron.job where jobname = %s", (WATCHDOG_NAME,),
     ).fetchone()
@@ -151,13 +154,35 @@ def scheduler_status(allowed: set[int] | None = None) -> dict:
         raise SchedulerError(f"database_scheduler_error:{error.sqlstate or type(error).__name__}") from None
 
 
+def _install_dispatch_secret(conn) -> None:
+    """Store a single-purpose credential in the archive's encrypted Vault."""
+    secret = os.environ.get("VEO_DISPATCH_SECRET")
+    if not secret:
+        return
+    if len(secret) < 32 or not secret.isascii() or not all(
+            c.isalnum() or c in "-_." for c in secret):
+        raise SchedulerError("invalid_dispatch_secret_format")
+    saved = conn.execute("select id from vault.secrets where name = %s", (VAULT_KEY,)).fetchone()
+    if saved:
+        conn.execute("select vault.update_secret(%s, %s)", (saved[0], secret))
+    else:
+        conn.execute("select vault.create_secret(%s, %s)", (secret, VAULT_KEY))
+
+
 def _dispatch_command(conn) -> str:
+    # Keep tokens out of cron.job, cron.job_run_details and the watchdog text.
+    headers = sql.SQL("")
+    if os.environ.get("VEO_DISPATCH_SECRET"):
+        headers = sql.SQL(
+            "headers := jsonb_build_object('Authorization', 'Bearer ' || "
+            "(select decrypted_secret from vault.decrypted_secrets where name = {})), "
+        ).format(sql.Literal(VAULT_KEY))
     return sql.SQL(
         "update public.scheduled_actions set payload = jsonb_build_object("
-        "'request_id', net.http_get(url := {url}, timeout_milliseconds := 55000), "
+        "'request_id', net.http_get(url := {url}, {headers}timeout_milliseconds := 55000), "
         "'requested_at', now(), 'previous_request_id', payload->'request_id'), updated_at = now() "
         "where dedupe_key = {checkpoint} and status = 'cancelled'"
-    ).format(url=sql.Literal(DISPATCH_URL), checkpoint=sql.Literal(CHECKPOINT)).as_string(conn)
+    ).format(url=sql.Literal(DISPATCH_URL), headers=headers, checkpoint=sql.Literal(CHECKPOINT)).as_string(conn)
 
 
 def _watchdog_command(conn, chat_id: int, command: str) -> str:
@@ -192,7 +217,7 @@ def configure_scheduler(allowed: set[int], *, verify_recovery: bool = False) -> 
     """Idempotently install a named cron job; its first HTTP call occurs on a scheduled tick."""
     if delivery_paused():
         raise SchedulerError("delivery_paused")
-    if os.environ.get("VEO_JAUCIAN_ORIGIN", "https://veo-jaucian.vercel.app") + "/api/cron/dispatch" != DISPATCH_URL:
+    if os.environ.get("VEO_JAUCIAN_ORIGIN", "https://veo-jaucian2.vercel.app") + "/api/cron/dispatch" != DISPATCH_URL:
         raise SchedulerError("unexpected_dispatch_host")
     if not allowed:
         raise SchedulerError("no_approved_groups")
@@ -216,6 +241,8 @@ def configure_scheduler(allowed: set[int], *, verify_recovery: bool = False) -> 
                 "values (%s, 'message', '{}'::jsonb, now(), 'cancelled', %s) "
                 "on conflict (dedupe_key) do nothing", (chat[0], CHECKPOINT),
             )
+            stage = "dispatch_credential"
+            _install_dispatch_secret(conn)
             command = _dispatch_command(conn)
             watchdog = _watchdog_command(conn, chat[0], command)
             stage = "schedule_jobs"

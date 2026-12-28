@@ -165,9 +165,9 @@ def lines(data: dict, team: dict, slot: str) -> list[str]:
     tomorrow = capacity.get('tomorrow') or {}
     result += ["", f"Tomorrow: {tomorrow.get('active', 0)} active | {tomorrow.get('unknown', 0)} awaiting a reply | planned quota {tomorrow.get('capacity', 0)} each."]
     result.append('Quotas follow ad spend and available work. Current figures can still change.' if slot != '24' else 'Thanks, team. Please check any outstanding items before your next shift.')
-    base = os.environ.get('VEO_WORKSPACE_URL', 'https://veochatbot.vercel.app').rstrip('/')
+    base = os.environ.get('VEO_WORKSPACE_URL', 'https://veoworkspace2.vercel.app').rstrip('/')
     if not base.startswith('https://'):
-        base = 'https://veochatbot.vercel.app'
+        base = 'https://veoworkspace2.vercel.app'
     result.append('Details: ' + base + '/dashboard/workspace?view=capacity')
     return result
 

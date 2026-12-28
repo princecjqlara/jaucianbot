@@ -1398,6 +1398,8 @@ def app(environ, start_response):
     if path == "/api/scheduler" and method in {"GET", "POST"}:
         return scheduler_route(environ, start_response, method)
     if path == "/api/cron/dispatch" and method == "GET":
+        if os.environ.get("VEO_DISPATCH_SECRET") and not authorized(environ.get("HTTP_AUTHORIZATION"), "VEO_DISPATCH_SECRET"):
+            return response(start_response, 401, {"ok": False})
         return dispatch_route(environ, start_response)
     if path == "/api/webhook" and method == "POST":
         return webhook_route(environ, start_response)

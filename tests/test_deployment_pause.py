@@ -42,6 +42,6 @@ class DeploymentPauseTests(unittest.TestCase):
         self.assertEqual(set(paused["functions"]), {"app.py"})
         self.assertIs(paused["git"]["deploymentEnabled"], True)
         # Vercel adds these two fields when materializing the build config.
-        self.assertEqual(active.pop("name", "veo-jaucian"), "veo-jaucian")
+        self.assertEqual(active.pop("name", "veo-jaucian2"), "veo-jaucian2")
         self.assertEqual(active.pop("version", 2), 2)
         self.assertEqual(active, paused)

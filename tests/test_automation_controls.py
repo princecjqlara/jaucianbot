@@ -158,7 +158,7 @@ class AutomationControlsTests(unittest.TestCase):
         conn = MagicMock()
         conn.execute.side_effect = [
             MagicMock(fetchall=lambda: [("pg_cron", "1.6"), ("pg_net", "0.2")]),
-            MagicMock(fetchone=lambda: (1, "* * * * *", True)),
+            MagicMock(fetchone=lambda: (1, "* * * * *", True, True)),
             MagicMock(fetchone=lambda: None), MagicMock(fetchone=lambda: None),
             MagicMock(fetchone=lambda: None), MagicMock(fetchone=lambda: (0, 0, 0)),
         ]
